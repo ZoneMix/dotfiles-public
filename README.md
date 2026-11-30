@@ -53,3 +53,8 @@ For my AI coding setup (agent rules, hooks, skills), see
 ## License
 
 MIT. See `LICENSE`.
+
+## Documentation
+
+- Human guide index: [docs/README.md](docs/README.md)
+- Agent entry point: [AGENTS.md](AGENTS.md) and [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)

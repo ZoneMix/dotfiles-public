@@ -8,12 +8,11 @@ fi
 export HOMEBREW_CASK_OPTS="--adopt"
 
 wanted_taps=()
-for bf in "$DOTFILES"/Brewfile; do
-  [[ -f "$bf" ]] || continue
+if [[ -f "$DOTFILES/Brewfile" ]]; then
   while IFS= read -r tap; do
     wanted_taps+=("$tap")
-  done < <(grep '^tap ' "$bf" | sed 's/tap "\([^"]*\)".*/\1/')
-done
+  done < <(grep '^tap ' "$DOTFILES/Brewfile" | sed 's/tap "\([^"]*\)".*/\1/')
+fi
 
 while IFS= read -r tap; do
   [[ "$tap" == homebrew/* ]] && continue
@@ -35,7 +34,7 @@ if [[ -f "$DOTFILES/Brewfile" ]]; then
   echo "  Installing core packages from Brewfile..."
   if ! brew bundle --file="$DOTFILES/Brewfile" --no-upgrade; then
     echo "  Some cask installs were skipped (apps already exist with different versions)."
-    echo "  This is normal — run 'brew upgrade --cask' to update them."
+    echo "  This is normal; run 'brew upgrade --cask' to update them."
   fi
   echo "  Core packages complete."
 else
