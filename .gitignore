@@ -26,3 +26,14 @@ Thumbs.db
 *.swp
 *.swo
 *.log
+
+# Backup snapshots
+*.bak
+*.bak.*
+
+# Raw skill eval results
+plugins/*/skills/*/evals/results/
+
+# Python bytecode
+__pycache__/
+*.pyc
