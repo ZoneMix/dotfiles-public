@@ -1,0 +1,16 @@
+{
+  "name": "zonemix-dotfiles",
+  "owner": {
+    "name": "zonemix"
+  },
+  "metadata": {
+    "description": "Personal skills kept in dotfiles, shipped as one plugin for every harness"
+  },
+  "plugins": [
+    {
+      "name": "zonemix-skills",
+      "source": "zonemix-skills",
+      "description": "Engineering mode as the 1 entry for any project, frontend craft, prompt collecting, tutoring and plain writing"
+    }
+  ]
+}

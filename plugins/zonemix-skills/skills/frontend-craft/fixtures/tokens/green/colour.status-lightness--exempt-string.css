@@ -1,0 +1,8 @@
+/* The exemption's reason holds ; { } and /*, and a note holds an escaped quote, and all of it is string text that splits nothing. */
+:root {
+  --status-failed: #555555;
+  --status-ok: #999999;
+  --status-info: #9a9a9a;
+  --lightness-exempt-info-ok: --status-info --status-ok "info shows its word; see a/*b {pulse}";
+  --note: "say \"hi\"; } {";
+}

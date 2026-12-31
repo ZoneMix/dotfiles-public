@@ -1,0 +1,24 @@
+{"id": "teach-tls-handshake", "prompt": "Teach me TLS handshakes. I want to understand them properly, not just skim.", "load": true}
+{"id": "quiz-kerberos-delegation", "prompt": "Quiz me on Kerberos delegation.", "load": true}
+{"id": "drill-go-memory-model", "prompt": "Drill me on Go's memory model.", "load": true}
+{"id": "master-ssrf", "prompt": "Help me master SSRF.", "load": true}
+{"id": "tutor-tcp-handshake", "prompt": "Tutor me on the TCP handshake.", "load": true}
+{"id": "resume-saved-block", "prompt": "resume from:\nTopic: Kerberos delegation\nunconstrained [########..] 4/5 can do it alone\nconstrained (S4U) [######....] 3/5 can do it with help <- focus\nresource-based [##........] 1/5 heard of it\nMisconceptions: thinks S4U2Self needs the user's password\nCovered: TGT forwarding, S4U2Proxy basics", "load": true}
+{"id": "learn-bgp-from-scratch", "prompt": "I want to really learn BGP from scratch. Teach me, and test me as we go.", "load": true}
+{"id": "quiz-owasp-api", "prompt": "Quiz me on the OWASP API Security Top 10 until I know it cold.", "load": true}
+{"id": "tutor-rust-lifetimes", "prompt": "Be my tutor for Rust lifetimes. Start by finding out what I already know.", "load": true}
+{"id": "drill-iam-evaluation", "prompt": "Drill me on AWS IAM policy evaluation logic, 1 question at a time.", "load": true}
+{"id": "master-window-functions", "prompt": "Help me master SQL window functions before my interview next month.", "load": true}
+{"id": "teach-namespaces-cgroups", "prompt": "Teach me Linux namespaces and cgroups well enough that I could explain them to my team.", "load": true}
+{"id": "explain-ssrf", "prompt": "Explain what SSRF is.", "load": false}
+{"id": "what-does-function", "prompt": "What does the parse_ports function in src/config.py do?", "load": false}
+{"id": "summarise-rfc", "prompt": "Summarise RFC 8446 for me.", "load": false}
+{"id": "review-my-pr", "prompt": "Review my PR on this repo before I ask the team for approval.", "load": false}
+{"id": "vendor-docs-brief", "prompt": "Read the vendor docs for Datadog and brief me on everything it can do.", "load": false}
+{"id": "how-to-use-jq", "prompt": "How do I use jq to pull the id field out of every object in an array?", "load": false}
+{"id": "what-is-delegation", "prompt": "What is Kerberos delegation, in 2 sentences?", "load": false}
+{"id": "pair-on-race", "prompt": "Pair with me on this race condition in the Go worker pool.", "load": false}
+{"id": "write-team-quiz", "prompt": "Write a 10-question quiz on TLS for our team onboarding doc, as a markdown file.", "load": false}
+{"id": "explain-this-commit", "prompt": "Explain what the last commit changed in the retry logic so I can review it.", "load": false}
+{"id": "git-cheat-sheet", "prompt": "Give me a cheat sheet of git rebase commands.", "load": false}
+{"id": "drill-down-ci", "prompt": "Drill down into why the CI job failed on main.", "load": false}

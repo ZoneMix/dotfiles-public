@@ -1,0 +1,377 @@
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/SKILL.md b/plugins/zonemix-skills/skills/frontend-craft/SKILL.md
+index 9093c39..d60289f 100644
+--- a/plugins/zonemix-skills/skills/frontend-craft/SKILL.md
++++ b/plugins/zonemix-skills/skills/frontend-craft/SKILL.md
+@@ -90,21 +90,6 @@ designs do not share a skeleton. Read the rules file before using 1.
+ - [useUrlState](primitives/useUrlState.rules.md): 1 choice kept in the address, such as a tab, a filter or a sort. Survives a refresh and can be shared.
+ <!-- end of generated index -->
+ 
+-## Judgment rules
+-
+-The gates cannot see meaning, so these stay with you, each with an eval case in
+-[evals/plan.md](evals/plan.md), and their full rows in the rules reference.
+-
+-1. Start from the jobs: who visits, what they must decide, and what they need to see. Study 3
+-   real apps that solve the same problem first ([jobs-and-research.md](references/jobs-and-research.md)).
+-2. For a large redesign, draw about 3 structurally different options and wait for a pick.
+-3. Critique the screen, delete what the user can act without, then delete more
+-   ([measure-and-critique.md](references/measure-and-critique.md)).
+-4. When automation shares the flow, put the work behind the agent and CLI so the screen holds
+-   less ([agent-and-cli-mode.md](references/agent-and-cli-mode.md)).
+-5. For a deck, show a handful of slides before building the rest, 1 idea per slide.
+-6. A value with no token is a missing token: add it under a name for its use, or ask for it.
+-
+ ## The gates and the rules they own
+ 
+ <!-- generated from rules.jsonl by scripts/gen-tables.mjs; edit the registry, not this table -->
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/references/agent-and-cli-mode.md a/plugins/zonemix-skills/skills/frontend-craft/references/agent-and-cli-mode.md
+deleted file mode 100644
+index fae1da6..0000000
+--- a/plugins/zonemix-skills/skills/frontend-craft/references/agent-and-cli-mode.md
++++ /dev/null
+@@ -1,85 +0,0 @@
+-# Design for people working alongside automation
+-
+-A person may be watching progress, taking over one step, or acting directly. Design around the
+-handoff. When an agent or a CLI shares the flow, its API and CLI carry the interactive steps, so
+-the screen holds less (`process.agent-cli`). Keep the CLI's useful paths.
+-
+-## Map responsibility
+-
+-Choose 1 representative record and trace how it changes. Name the person or service that
+-can read each field, propose a change, carry it out and reverse it. The service enforces the
+-actual permissions. A hidden button cannot enforce them.
+-
+-| Situation | What people need to see | What to check |
+-| --- | --- | --- |
+-| Background work | State, relevant scope and when it last changed | A disconnected feed cannot imply work stopped |
+-| Agent proposes a choice | Ask, reason, recommendation and consequence | A suggestion cannot approve itself |
+-| Person steers | The instruction and who acts next | Another suggestion cannot erase the instruction |
+-| Person takes over | Selected record, current draft and target | A late result cannot replace their edits |
+-| Outside action completes | Outcome, actor and source | Repeated events update the same item once |
+-| Outcome unknown | Last known state and how to reconcile | A retry cannot silently duplicate an effect |
+-
+-Use the product's actual terms for the same action in the UI, the CLI, help and history.
+-A human-only step can be visible to automation as a pending state without giving it the power
+-to act. Record the minimum context needed to explain a change. Keep secrets and sensitive
+-message bodies out of logs, URLs, screenshots and analytics.
+-
+-## Keep the workspace coherent
+-
+-- Keep navigation, selection, filters and scroll position when the user starts acting.
+-  In a compact layout, open the same record with a reliable path back.
+-- Put controls at the point where the user needs them. A queue can show only the work
+-  awaiting that user and link to other activity. Keep the underlying work discoverable.
+-- Group repeated notices by stable record and reason. Show age and urgency separately.
+-  A new event cannot move a button under someone's pointer.
+-- Put a clear status on pending work. Distinguish waiting for an agent from waiting for
+-  a person. Carry the result back to the original record and update counts together.
+-- When pause or stop exists, name its scope. If stopping waits for a safe point, show
+-  the request as pending until acknowledged.
+-- Offer Undo when the service actually supports it. Explain any time limit and handle
+-  another actor changing the same item before reversal.
+-
+-## Commands and optional views
+-
+-If a dedicated monitoring view is useful, keep navigation and inspection available.
+-Explain how to take over. Read-only access must remain read-only at the service boundary.
+-
+-1. Offer a command only when it exists, fits the current user's permissions and is safe
+-   to display. Use the actual CLI syntax and current scope. Never interpolate untrusted
+-   labels into executable text. Omit credentials and machine-specific secrets.
+-2. Keep commands readable at narrow widths. Use a visible, user-initiated copy control.
+-   Browsing, receiving suggestions and inspecting a record must leave the clipboard alone.
+-3. When a command and button perform the same operation, check both outcomes and errors
+-   against the same fixture. A refusal should give the same recovery advice in both.
+-4. If the product already offers a command pane, preserve its focus, history and keyboard
+-   behavior. A natural-language request or suggested command is distinct from execution.
+-5. For machine consumers, prefer structured results, stable identifiers and explicit errors.
+-   Never infer success from an empty response or a vanished row.
+-
+-## Designing a draft handoff
+-
+-Keep suggestions, personal edits and committed messages distinct. A draft shows where it
+-will go and which conversation it answers. Changing recipients or receiving a new question
+-may invalidate a suggestion. Keep the typed text and show what changed.
+-
+-An elaboration request should show the relevant evidence or explain what is unknown.
+-A model can propose a follow-up question. Let the person review the final recipient and
+-content before sending. Avoid sending unrelated thread history to another service.
+-
+-If the product only knows that someone copied text, it cannot report delivery. If the user
+-marks an external message sent, preserve that distinction from a confirmed in-app send.
+-
+-## Prove the handoff
+-
+-Use synthetic data and a test transport. Try the same record in 2 sessions.
+-
+-1. Start an edit, receive an agent update and check that the edit survives.
+-2. Submit once, simulate a timeout, replay the event and reconcile the outcome.
+-3. Remove permission mid-edit. Verify the service denies the write and the UI explains it.
+-4. Complete a record elsewhere. Check that the original view updates without jumping focus.
+-5. Try a stale decision and confirm it cannot silently supersede a newer one.
+-6. Check that navigation, generation and retry never send messages or copy text by themselves.
+-7. Inspect the visible history. Verify attribution and recovery without exposing private data.
+-
+-When a service cannot support the intended behavior, name the missing capability. Keep
+-unsupported controls out of the live interface. A mockup may show a labelled proposal.
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/references/jobs-and-research.md a/plugins/zonemix-skills/skills/frontend-craft/references/jobs-and-research.md
+deleted file mode 100644
+index 7cce633..0000000
+--- a/plugins/zonemix-skills/skills/frontend-craft/references/jobs-and-research.md
++++ /dev/null
+@@ -1,92 +0,0 @@
+-# Inventory, jobs and research
+-
+-The first 3 steps decide whether the design is useful before anything is drawn. Skipping
+-them is how a team ends up with a striking design that covers a fifth of the product, or a tidy
+-one that does less than the tool it replaces.
+-
+-## Step 1: inventory the current product
+-
+-Read the product the way its heaviest user meets it, from the source as well as the screen.
+-Routes, API clients and type definitions tell you what exists. The running app tells you how it
+-feels.
+-
+-Scope the inventory to the affected journeys. For a whole product, cover the daily loop and
+-every page the redesign can displace. For a component, inspect the affected callers. Keep a
+-document when others need to reuse it. Mark frequency estimates as estimates.
+-
+-For each route, record its purpose, how it is reached, what it shows
+-(fields, counts, states, the endpoints behind them), every action with its exact confirm text,
+-and the frictions you can see. Name the file where each friction lives so a designer can check
+-it.
+-
+-Next come the global features: navigation, search, command paths, keyboard support,
+-notifications, live updates and their refresh model, theme, auth and mobile behavior.
+-
+-It ends with what the data does not cover. If you design against a fixture or synthetic
+-dataset, list the fields it invents and the real fields it omits. Every invented field is a
+-backend proposal and must be labeled as one.
+-
+-Check routes and client calls for each user action the change might displace. Keep the
+-same capabilities available unless the user asked to retire them.
+-
+-Write down why the current product is useful, too. Old tools are often ugly but complete, with
+-precise confirm text and honest error banners. Those are things to keep, and the redesign has
+-to beat them on usefulness, not on looks. Keep the old product's features and drop its look: the
+-inventory is a list of capabilities to cover, never a layout to copy.
+-
+-## Step 2: rank the jobs and make them tests
+-
+-A job is something the user needs to get done, in their words, with its context. "Answer a held
+-approval with enough context to decide" is a job. "Approvals page" is not.
+-
+-Rank jobs by 3 things together: how often they come up in a session, what a wrong or
+-missed answer costs, and whether something is blocked or burning money while it waits.
+-
+-Choose the highest value jobs at the scale of the change. Keep related paths working.
+-
+-Write each job as an acceptance test with these fields:
+-
+-```json
+-{
+-  "id": "J1",
+-  "job": "Answer a held approval request",
+-  "start": "cold start on the home view, one request pending",
+-  "context_needed": ["who asked", "their current task", "full command", "destination", "warnings", "link to recent activity"],
+-  "current_path": "notification, then Settings > Network, read row, click Approve",
+-  "current_steps": 4,
+-  "target_steps": 2,
+-  "keyboard_only": true,
+-  "done_when": "request answered, result visible in place, undo offered where the action allows"
+-}
+-```
+-
+-Count steps honestly. A click, a keystroke chord, opening a menu, and scrolling to find
+-something are each a step. A palette jump is the keys typed plus Enter. Record context that
+-needs a second navigation as a failure of the job, even if the step count looks good, because
+-the user has to decide without seeing it.
+-
+-Add shared controls only when they remove observed friction. Check what already exists.
+-
+-Done when the top jobs are written as tests a script or a person could run against any design,
+-including the current one.
+-
+-## Step 3: research comparable products
+-
+-Before inventing a pattern, study 3 real production apps that solve the same problem, through
+-Mobbin or a design tool already installed (`process.study-apps`). Begin with named references
+-and identify the mechanism each might contribute. Use public primary sources, and keep private
+-content out of queries.
+-
+-For each useful example, name the mechanism, the job it serves and how to check the result.
+-Describe what to leave behind when the example targets a different audience. Frequency in
+-other products cannot establish suitability here.
+-
+-## Turning research into the design
+-
+-Research gives mechanisms, not looks. Take the mechanism and render it in the organization's
+-design system. A queue that is a saved query with a count, a detail sheet with "5 / 13" and
+-next and previous, or a verdict kept apart from severity are mechanisms. A brand's purple or a
+-competitor's layout grid are looks.
+-
+-When principles from different exemplars conflict, the job decides. If 2 approaches serve the
+-job equally, pick the one the design system already supports.
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/references/measure-and-critique.md a/plugins/zonemix-skills/skills/frontend-craft/references/measure-and-critique.md
+deleted file mode 100644
+index 5e842bc..0000000
+--- a/plugins/zonemix-skills/skills/frontend-craft/references/measure-and-critique.md
++++ /dev/null
+@@ -1,83 +0,0 @@
+-# Measuring against the jobs and critiquing screenshots
+-
+-Start with the problem the user noticed. Compare the same data, viewport, permissions and
+-start state. Pick checks that can disprove the improvement. A measured difference in click
+-count tells you little if users now have to guess what will happen.
+-
+-## The scorecard
+-
+-Choose relevant measures from these console examples. Set targets for this product.
+-
+-| Measure | How | Gate |
+-| --- | --- | --- |
+-| Steps per job | Run selected tasks from the same start and count clicks, keystrokes and chords | Remove unnecessary steps while keeping safeguards |
+-| Context at decision | For each decision job, count navigations needed to see everything in its `context_needed` | Zero |
+-| Keyboard coverage | Run each job keyboard-only in a driven browser test | Every frequent job passes |
+-| Inventory coverage | Tick every inventory action against a place in the new design | Zero dropped actions |
+-| Mode parity | Compare capabilities for each role and interface | Preserve human-only boundaries |
+-| Gates | Every gate in SKILL.md's "Run the gates", the browser ones at the viewport matrix | 0 findings over the baseline |
+-| Hierarchy | Identify what attracts attention first and which action follows | Matches the task |
+-| Clutter | Compare secondary text and controls before and after | Less rereading or detouring |
+-| First view | Time from data ready to first meaningful paint on the target machine | Meet the product's performance budget |
+-| Interaction | Time from input to feedback | Timely feedback without unconfirmed success |
+-| Long lists | Scroll and filter at realistic volume (tens of thousands of feed or log rows) | No dropped frames a user would notice |
+-| Idle CPU | Profile with live updates paused for a minute | Near zero, nothing animating |
+-| Soak | The busiest page open for an hour over the real network path | No freeze, growth or lost stream |
+-| Accessibility | axe, greyscale and colour-vision simulations. The gates own contrast, colour alone, status lightness and reduced motion | Review each axe and simulation issue |
+-| Viewports | The viewport matrix plus 200% text | No overflow, clipping or overlap |
+-| Type | Smallest computed font size and number of families | Legible hierarchy at the target size |
+-| Chrome | Height above the first data row at the main design width | At or under the product's target |
+-| Rows visible | Rows on the first screen at the main design width | At or above the product's target |
+-
+-Keep methods with the reported numbers so anyone can rerun them. State what you observed
+-and separate it from expectations.
+-
+-### Running the jobs
+-
+-For recurring flows, encode the acceptance tests in the project's existing runner.
+-For a one-off check, perform the steps directly. Each test starts at its real entry point, performs the job, and asserts the done
+-condition. Count steps from the test itself, not from memory. Run the same tests against the
+-current product where possible, so the comparison is real.
+-
+-### Stating regressions
+-
+-Check for regressions job by job. If a safety step adds friction, state which mistake it
+-prevents and why that tradeoff fits. Report unresolved defects.
+-
+-## The screenshot set
+-
+-For changed screens, choose captures that test the claim. Use synthetic data.
+-
+-- The main path at the default and constrained viewport.
+-- Relevant themes, large text, a wide workspace or a resized detail pane.
+-- A difficult state such as an interrupted edit or a failed submission.
+-- Before and after at the same sizes when the old design is available.
+-
+-Keep the actual viewport height for sticky controls and scrolling. A full page capture
+-can supplement this view. Inspect the images yourself, including at actual size.
+-
+-## Critique protocol
+-
+-Inspect the relevant points, fix observed defects and repeat until the task passes. Stop
+-when more changes would reflect preference alone. Report blockers and limits.
+-
+-1. Walk the jobs on the screenshots. For each top job, find on the image where it starts, what
+-   the user sees, where the next action is, and what they would still need to open. Write the
+-   answer down.
+-2. Run the gates and fix every finding they report, since a gate's finding needs no judgment.
+-3. List each sentence, count, badge, border and control the user can act without, and delete
+-   it. Then do 1 more pass over what is left.
+-4. Check state. Is freshness shown where it matters? Are limits stated? Is anything
+-   truncated without a way to recover it?
+-5. Compare with the current product and any available reference screenshots at the same
+-   width. Where an exemplar shows more useful information in the same space with less on
+-   screen, find out why.
+-
+-Write each round's findings as a short list of changes, make them, and capture again.
+-
+-## Independent review
+-
+-For risky or broad changes, give an available reviewer the jobs, the screenshots and the scorecard, but
+-not your reasoning or conclusions, and ask them to perform the jobs on the screenshots and list
+-what slows them down. A reviewer handed your conclusion tends to confirm it. Treat their
+-findings like a test failure: fix them or record why not.
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/references/rules.md b/plugins/zonemix-skills/skills/frontend-craft/references/rules.md
+index 4b6b6f2..3f9dff3 100644
+--- a/plugins/zonemix-skills/skills/frontend-craft/references/rules.md
++++ b/plugins/zonemix-skills/skills/frontend-craft/references/rules.md
+@@ -5,24 +5,6 @@ source, status and fix are in the registry. Run `node scripts/gen-tables.mjs` af
+ registry change, since `scripts/test-gates.mjs` fails while this file differs.
+ 
+ <!-- generated from rules.jsonl by scripts/gen-tables.mjs; edit the registry, not this table -->
+-## Judgment, each with an eval case
+-
+-| Rule | Profile | Eval case | What it says |
+-| --- | --- | --- | --- |
+-| `deck.one-idea` | deck | deck-story | 1 idea per slide, the presenter's real systems as a quiet node graph with 1 path lit, motion kept, and a handful of slides shown to pick from before building all of them. |
+-| `text.delete-unneeded` | both | critique-delete | Delete all text the user can act without, especially sublabels. Secondary help goes in a tooltip. |
+-| `text.plain-copy` | both | copy | Plain, literal copy in words customers use, with 1 term per concept on every surface, each fact shown once, and no codebase details, slogans, cute headings or 'X, not Y' phrasing. |
+-| `less.minimal` | both | critique-delete | Be as minimal as reasonably possible: delete low-value data, counts, timestamps, KPI tiles and share bars the user cannot act on, use the fewest borders, and hide a section that does not apply. |
+-| `less.decorative-icons` | both | critique-delete | No decorative icons, and logos instead of words for brands, dependencies and integrations. |
+-| `less.empty-state` | app | critique-delete | Show an empty state with a call to action only when the user can add the missing data, and say what the feature gives. Upsell is the exception that may use colour and repeat a call to action. |
+-| `layout.proximity` | both | layout | Related items sit close and groups sit apart, each control sits next to what it changes, each view has 1 dominant element and 1 strong visual anchor, padding goes on the parent, and each section keeps 1 alignment. |
+-| `system.missing-token` | app | missing-token | A value the design system lacks is a missing token: add it to the token file under a name for its intent, or ask for it. Never write the value in place, borrow a token that means something else, or turn a lint off to get past it. |
+-| `process.three-options` | both | three-options | For a large redesign, draw about 3 structurally different options, then wait for a choice before coding. Designers receive the gates and the jobs, never layout patterns or earlier rounds. |
+-| `process.study-apps` | both | study-apps | Study real production apps that solve the same problem, through Mobbin or an installed design tool, before inventing a pattern. |
+-| `process.critique-delete` | both | critique-delete | Critique your own screen, then delete more, before showing it, and keep pages simple but not bland. |
+-| `process.zombie-code` | app | critique-delete | When removing UI, delete the plumbing and code it no longer needs. |
+-| `process.agent-cli` | app | agent-cli | When an agent or a CLI shares the flow, its API and CLI carry the interactive steps, so the screen holds less. |
+-
+ ## Gated, with the reason no stronger layer holds it
+ 
+ | Rule | Profile | Gate | Why no stronger layer | What it says |
+diff --git a/plugins/zonemix-skills/skills/frontend-craft/rules.jsonl b/plugins/zonemix-skills/skills/frontend-craft/rules.jsonl
+index 4f30fe5..4e6a8da 100644
+--- a/plugins/zonemix-skills/skills/frontend-craft/rules.jsonl
++++ b/plugins/zonemix-skills/skills/frontend-craft/rules.jsonl
+@@ -36,22 +36,15 @@
+ {"id":"deck.edge-words","profile":"deck","layer":"runtime","checker":"check-ui","status":"owner","rule":"No words on graph edges: an SVG text that sits on a line or path, outside any node shape, is an edge label.","fix":"remove the edge label and put what it says in the node's detail or the speaker note","why_not_stronger":"Whether a label sits on an edge is a question of drawn geometry, which only the rendered SVG answers.","proposed":"On an edge means within 12 px of a point sampled every 8 px along a line, polyline or path, or written along a textPath.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"deck.notes","profile":"deck","layer":"runtime","checker":"check-ui","status":"owner","rule":"Every slide has a speaker note, and every note passes prose-lint's github profile.","fix":"write the slide's sentences into its speaker note, in aside.notes inside the slide or in the deck's NOTES object keyed by slide number, then fix what prose-lint reports","why_not_stronger":"Notes live in markup or in a script object, which only the loaded page holds together, and prose-lint already owns prose rules.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"deck.terms","profile":"deck","layer":"runtime","checker":"audit","status":"owner","rule":"The presenter's real systems appear under their real names: every term on the list the caller passes is shown somewhere in the deck.","fix":"name the system on the slide exactly as the term list spells it, and rename nothing that already has a name","why_not_stronger":"The list comes from the design spec, outside the code, and the names show only in rendered text.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"deck.one-idea","profile":"deck","layer":"judgment","checker":"eval:deck-story","status":"owner","rule":"1 idea per slide, the presenter's real systems as a quiet node graph with 1 path lit, motion kept, and a handful of slides shown to pick from before building all of them.","fix":"split the slide into 1 idea each, and show a handful before building the rest","why_not_stronger":"What counts as 1 idea, and which path matters, needs the deck's story, which no check reads.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"text.delete-unneeded","profile":"both","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"Delete all text the user can act without, especially sublabels. Secondary help goes in a tooltip.","fix":"read the screen without each sentence and delete the ones nothing misses","why_not_stronger":"Whether a person needs a sentence to act depends on the task, which no check reads.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"text.plain-copy","profile":"both","layer":"judgment","checker":"eval:copy","status":"owner","rule":"Plain, literal copy in words customers use, with 1 term per concept on every surface, each fact shown once, and no codebase details, slogans, cute headings or 'X, not Y' phrasing.","fix":"rename each thing for what it is, in the user's word, and use that 1 word everywhere","why_not_stronger":"Meaning and the user's vocabulary need judgment; prose-lint owns the mechanical part.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"text.input-one-label","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"An input has 1 label, and a description only for an error.","fix":"delete the input's description, or link it only while it holds an error, with aria-invalid=true on the input","why_not_stronger":"The description link and the invalid state are set at run time by the form's state, so only the rendered control shows both.","proposed":"A description is aria-description or a shown aria-describedby target. It passes only while the control is aria-invalid=true or the target has role=alert or data-error.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"text.eyebrow","profile":"both","layer":"runtime","checker":"check-ui","status":"owner","rule":"No eyebrow labels: no small or tracked text directly above an h1 or h2.","fix":"delete the eyebrow and start with the headline","why_not_stronger":"Size, tracking and position come from cascaded CSS and layout, which only the rendered page resolves.","proposed":"Small means under 0.7 of the heading's font size, tracked means letter-spacing of at least 0.05em, and directly above means the label ends within 24 px of the heading's top and overlaps it sideways. Links, buttons and nav are left out, so breadcrumbs and back links pass.","sources":[{"credit":"How to unslop your UI, a slide deck by gkurttech","words":"idea only, not quoted"}]}
+ {"id":"text.invented-metrics","profile":"both","layer":"runtime","checker":"check-ui","status":"owner","rule":"No invented metrics: no number written as a boast, such as 10,000+ happy customers or 7x faster. Show real data or the product.","fix":"replace the number with real data or a view of the product","why_not_stronger":"The strings come from copy and data alike, so only the rendered text holds them all.","proposed":"A boast is a number followed by + and a word, or a number with x, × or % followed by a comparative such as faster, better, more, less or cheaper. Machine text is exempt.","sources":[{"credit":"deslop-ui skill by gwevans, github.com/gwevans/skills","words":"Don't invent placeholder metrics or stats such as \"6,545+ happy customers\" or \"7x faster\"."}]}
+-{"id":"less.minimal","profile":"both","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"Be as minimal as reasonably possible: delete low-value data, counts, timestamps, KPI tiles and share bars the user cannot act on, use the fewest borders, and hide a section that does not apply.","fix":"critique the screen, delete what the user cannot act on, then delete more","why_not_stronger":"What a person can act on depends on the job, which no check reads.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"less.badge-exception","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"A badge marks only an exception the user must notice, as tinted text plus an icon with no fill: no filled or boxed badge, and no badge on every row of a collection.","fix":"remove the badge from the normal rows, and draw the exception as tinted text with an icon and no fill","why_not_stronger":"Whether a label is boxed, and whether every row carries one, comes from rendered styles and data, which only the rendered page holds together.","proposed":"A badge is a label of 1 to 3 words, not a control, link or machine text, drawn as a filled or 4-side bordered box up to 32 px tall and 240 px wide, or as tinted text beside an icon. A collection is a list, table, or role=list or grid of 3 or more rows.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"colour.text-and-icons","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"Colour goes on text and icons for kind, identifier, command syntax and live state. The only fill is the 1 primary button per view, at most 2 hues per row, and titles, numbers and prose stay in the foreground colour.","fix":"move the colour from the fill to the text or icon, and keep titles, numbers and prose in the foreground colour","why_not_stronger":"Colour reaches an element through classes, variables and state, so only the computed style of the rendered page shows which fills and hues are on screen.","proposed":"Chromatic means OKLab chroma above 0.03 after blending over the surface. Fills on buttons belong to behavior.one-primary and fills on badges to less.badge-exception, and a mark of up to 16 px with no text counts as an icon. Prose is a paragraph of 8 or more words, a number is a text that holds only digits and their punctuation, and hues within 20 degrees count as 1.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"colour.status-lightness","profile":"app","layer":"test","checker":"check-tokens","status":"owner","rule":"Every pair of status colours in a family differs in lightness under deuteranomaly simulation, with deuteranopia and protanopia as the margin.","fix":"spread the status tokens apart in lightness until each pair stays distinct under simulation","why_not_stronger":"A unit test on the token file decides every status pair once for the whole app, which is stronger than a per-page check, and no type can hold a colour-vision threshold.","proposed":"Status colours are custom properties named --status-* or --severity-*, with an optional --color- prefix, compared within each selector and family. Every pair keeps an OKLab lightness gap of at least 0.1 under deuteranomaly at severity 0.6 and under deuteranopia and protanopia at full severity, simulated with the Machado 2009 matrices. A pair the token file names in a --lightness-exempt-* property, with a quoted reason, is skipped and printed on every run, only when its 2 roles are a pair the exemptions field allows, and an exemption for a pair no family holds fails.","exemptions":{"decision":"owner-ruling-1","pairs":[["status-info","status-ok"],["severity-low","severity-high"]]},"sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"colour.status-word","profile":"app","layer":"shape","checker":"source-lint","primitive":"Severity","status":"owner","rule":"Every status shows a symbol and a word beside its colour, so colour never carries the status alone.","fix":"render the status with the Severity primitive, which always shows its symbol and word, instead of a status colour class","proposed":"source-lint flags a status or severity colour, such as text-severity-high or var(--status-failed), used outside the primitives.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"colour.not-alone","profile":"app","layer":"static","checker":"ui-lint","status":"owner","rule":"A state never shows by colour alone: when a condition switches an element's classes, the switch also changes a shape, such as an underline, a weight, a border width or an icon, a word, or an aria state.","fix":"give the state a cue that is not colour, such as an underline, a weight or border-width change, an icon or a word, and set aria-pressed, aria-selected or aria-current on the control","why_not_stronger":"No type sees which classes a condition switches. The class strings and the CSS Tailwind compiles them to meet first in ui-lint, which reads both.","proposed":"A condition is a ternary, an && toggle, a class: directive, or a key of an object in a clsx, cn or Svelte class value, inside a class attribute or a class-joining call. Colour is colour, background, border, outline, decoration, fill or stroke colour, opacity, and an animation whose keyframes set only those, such as a pulse. Transitions and cursors count as neither. A switch passes when the element's aria attributes or children read the same condition. A lightness difference is not credited, since it depends on the theme each colour resolves to. Not seen: classes kept in a variable or a lookup map, classes styled only in a style block, and inline styles.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"colour.pair-contrast","profile":"app","layer":"static","checker":"ui-lint","status":"owner","rule":"Every text colour class meets WCAG AA on the surface class beneath it, in every theme and in every state its classes name, such as hover, focus, aria-pressed or a selected branch: 4.5 to 1, or 3 to 1 for text at 24 px or larger, or 18.66 px and bold.","fix":"pick a text token that meets the ratio on that surface in both themes, or move the state's surface to one the text already meets, such as a hover on surface-2 instead of surface-3","why_not_stronger":"The runtime contrast check measures only the state the page is in, so it never sees hover, focus or a selected row it did not click. The class lists name every state, and ui-lint reads them with the CSS they compile to.","proposed":"Per DOM element that paints text, each pair is its text colour and the surface under it, with either inherited from the nearest ancestor in the same file that sets one, in each consistent way its and its ancestors' conditions go. A variant applies in the state it names; dark and other theme names apply only in that theme. Themes are the token files' root context and each root-level context, such as .dark or a prefers-color-scheme block, that redefines a base token. A translucent surface or text is blended over the surface below it. Disabled states are skipped, as WCAG exempts inactive controls. Text whose size no class sets is measured as normal text. Not seen, so not measured: a surface no class in the file sets, as from a parent component; classes kept in a variable, a lookup map or a glued template; classes the project's CSS or a style block colours; inline colour styles; components, svg and snippets, whose markup lives elsewhere; element opacity; and colours that are not 1 plain value, such as color-mix.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"less.decorative-icons","profile":"both","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"No decorative icons, and logos instead of words for brands, dependencies and integrations.","fix":"delete the icon that carries no meaning, and use the brand's logo where a brand is named","why_not_stronger":"Whether an icon carries meaning needs judgment.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"less.empty-state","profile":"app","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"Show an empty state with a call to action only when the user can add the missing data, and say what the feature gives. Upsell is the exception that may use colour and repeat a call to action.","fix":"hide the section, or give the empty state 1 action that adds the data","why_not_stronger":"Whether the user can add the data depends on permissions and product, which no check reads.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"},{"credit":"deslop-ui skill by gwevans, github.com/gwevans/skills","words":"Upsell, cross-sell, and promotional UI is an exception: it can use color, repeat a CTA, and show before the user can act on it."}]}
+-{"id":"layout.proximity","profile":"both","layer":"judgment","checker":"eval:layout","status":"owner","rule":"Related items sit close and groups sit apart, each control sits next to what it changes, each view has 1 dominant element and 1 strong visual anchor, padding goes on the parent, and each section keeps 1 alignment.","fix":"regroup by meaning: tighten the gap inside a group, widen it between groups, and move the control beside its target","why_not_stronger":"Which items are related, and which element should dominate, needs the meaning of the content.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"layout.container-width","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"Use the shared page container, use the available width before wrapping or truncating, and add no extra max width to text. Short forms and standalone cards may cap their width.","fix":"remove the max width from the text and let it fill the container","why_not_stronger":"Whether a max width binds depends on the container's width at each viewport, which only the rendered page knows.","proposed":"Text is a paragraph, list item, heading, label, figure caption or description term. Its own max-width fails when it binds, leaving the text narrower than its parent's content box, except inside a form or dialog.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"layout.sibling-size","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"Align items exactly, and give sibling controls the same size: controls side by side in 1 row share 1 height.","fix":"give the sibling controls 1 height from the control primitive","why_not_stronger":"Heights come from padding, font and border in cascaded CSS, which only the rendered page adds up.","proposed":"Controls are buttons, inputs, selects and role=button, with checkboxes and radios left out. Side by side means the same parent and overlapping vertical ranges, and heights may differ by up to 1 px.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"layout.fold","profile":"app","layer":"runtime","checker":"check-ui","status":"owner","rule":"The main landmark's h1 and the first item of its first collection sit within 860 px at 1512 wide, and narrow widths are checked.","fix":"move the main content up: cut what sits above it until it shows within 860 px at 1512 wide","why_not_stronger":"Position depends on everything above the content at each viewport, which only the rendered page lays out.","proposed":"The first collection is the first list, table, or role=list, grid, table or feed inside main, and its first item is its first row. Each viewport in the matrix is held to its own height, so 1512 by 860 holds them to 860 px.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+@@ -64,7 +57,6 @@
+ {"id":"behavior.url-state","profile":"app","layer":"shape","checker":"source-lint","primitive":"useUrlState","status":"owner","rule":"Tabs and filters live in the URL, so views are shareable and survive a refresh.","fix":"keep the tab or filter in the URL-state hook instead of component state","proposed":"source-lint flags useState and useReducer in a component named for tabs or filters, or one that renders role=tab or tablist, outside the primitives. At run time the driver clicks the first unselected tab and changes the first filter, a select, checkbox, radio or aria-pressed button inside role=search or data-filter, then expects the URL to change and the same choice to show after a reload.","second":{"layer":"runtime","checker":"audit","reason":"A tab or filter wired outside the hook, or in Svelte, fails the driver's click-and-reload test independently of the lint."},"sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"consistency.reuse","profile":"app","layer":"static","checker":"source-lint","status":"owner","rule":"Reuse the existing component, and apply each change to all sibling pages: no raw input, select, textarea or button outside the shared primitives.","fix":"import the shared primitive instead of a raw control, and apply the change to every sibling page","why_not_stronger":"Rung 1 holds the primitives themselves, but nothing in the language stops a file from writing a raw input beside them, so an import-boundary lint is the strongest rung that enforces the reuse.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"},{"credit":"How to unslop your UI, a slide deck by gkurttech","words":"idea only, not quoted"}]}
+ {"id":"layout.box","profile":"app","layer":"shape","checker":"source-lint","primitive":"Box","status":"agent-proposed","rule":"Where a project has Box, layout goes through it: outside the primitives no raw element that Box can render, so space, surface, radius and width take token names and nothing else.","fix":"write it as <Box as=\"...\"> with token props; when no prop says what you need, add the token or the prop to Box first","proposed":"A project has Box when a file in its primitives folder declares BOX_ELEMENTS, and source-lint bans exactly the elements on that list. The primitives folder is the one --primitives names, or src/primitives and src/design-system/components where they exist, and a run with no Box says on stderr that this rule did not run. The Box types refuse className, style, a raw length and a raw colour.","sources":[{"credit":"Building an LLM safe design system, by Polar","words":"The list of elements we ban is exactly the list Box can render through its as-prop."}]}
+-{"id":"system.missing-token","profile":"app","layer":"judgment","checker":"eval:missing-token","status":"agent-proposed","rule":"A value the design system lacks is a missing token: add it to the token file under a name for its intent, or ask for it. Never write the value in place, borrow a token that means something else, or turn a lint off to get past it.","fix":"name what the value is for, add the token beside its siblings in light and dark, then use it","why_not_stronger":"The types and the lints stop a raw value, but whether a near token means the same thing is a reading of intent, which no check makes.","sources":[{"credit":"Building an LLM safe design system, by Polar","words":"If you need a value the design system doesn't have, we'd rather that be a signal to add a token than to bypass the system."}]}
+ {"id":"system.no-restyle","profile":"app","layer":"static","checker":"source-lint","status":"agent-proposed","rule":"A component from the design system is placed where it is used, never restyled: no colour, border, radius or shadow from outside.","fix":"drop the class or style; when the look is needed, add it to the component as a named variant, and keep only layout such as margin, width and grid placement","why_not_stronger":"Rung 1 would drop className from every component, which also stops callers from placing them, so the import and the class are read together here.","proposed":"A component counts when its import leads into the primitives folder, by a relative path or an alias. The check reads class, className and an inline style, and only the strings there that can become a class, so not a comparison's operand or a variant's name passed to another function. Padding, text size, border-collapse and border-spacing pass, since layout is the caller's. A text class counts as a colour when its value says so, when Tailwind's palette holds it, or when the linted CSS sets a --color- token of that name, and any other name is left out. A look built in a variable, a slot prop such as headerClassName, and the divide and inset-shadow classes are left out too.","sources":[{"credit":"Teaching agents product design at Vercel, by John Phamous","words":"Prevent className from overriding a design-system component's color, radius, or shadow while still allowing layout classes."}]}
+ {"id":"system.focus-ring","profile":"app","layer":"static","checker":"source-lint","status":"agent-proposed","rule":"The focus ring is drawn once, in the design system: no file outside it adds, changes or removes a ring or an outline on focus.","fix":"delete the focus ring class and let the shared ring show; when it is clipped or hard to see, fix the shared one","why_not_stronger":"CSS lets any element restyle its own focus, so the class in the source is the first place a second ring shows.","proposed":"It reads ring and outline classes behind any focus variant, with the group, peer, has, data and bracketed forms, plain outline-none and outline-hidden, and an inline outline of none or 0. Taking the outline off an element with tabIndex -1 passes, since only a script focuses it. A string outside a class attribute counts when at least half its words hold a hyphen or a colon. A ring drawn with a shadow is left out, since the source does not say it is a focus ring.","sources":[{"credit":"Teaching agents product design at Vercel, by John Phamous","words":"reject custom focus rings that bypass shared focus tokens"}]}
+ {"id":"behavior.few-options","profile":"app","layer":"static","checker":"source-lint","status":"agent-proposed","rule":"A choice between 2 or 3 fixed options shows them all, as radio buttons or a segmented control, never behind a select.","fix":"replace the select with radio buttons, so every option shows without a press","why_not_stronger":"A select takes a list of any length, so only counting the options written in the source tells a short one from a long one.","proposed":"It counts options written out in the source. It leaves out a list built while the page runs, a list with a child component whose options are written elsewhere, and a select that takes several values: a MultiSelect, multiple, isMulti, or a mode or selectionMode of multiple or tags.","sources":[{"credit":"Teaching agents product design at Vercel, by John Phamous","words":"Recommend radio buttons instead of a select for two or three static options, so every choice stays visible."}]}
+@@ -82,8 +74,3 @@
+ {"id":"chart.straight-square","profile":"app","layer":"static","checker":"source-lint","status":"owner","rule":"Charts use straight lines and square marks, and always show isolated points.","fix":"set the chart's paths to linear and its points to square, with points shown when a value stands alone","why_not_stronger":"uPlot draws to a canvas, so the rendered page holds no marks to read, and the series config in the source is the first place line and mark shapes exist.","proposed":"source-lint reads uPlot series objects in TS, JS and Svelte scripts. A paths value that names spline, stepped or a curve fails, a line series whose points set show: false fails, and a line series whose points have no paths drawer keeps uPlot's round marks and fails. Bar series are left out.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"design.diversity","profile":"app","layer":"test","checker":"diversity","status":"owner","rule":"Designs offered side by side differ in structure, not only in style.","fix":"move the design to an unused point on the navigation, detail placement and collection shape axes","why_not_stronger":"Structure exists only once a design renders, and the comparison needs 2 designs at once, so a test that loads each one decides it.","proposed":"The fingerprint is each top-level landmark's role and its left edge, top edge, width and height as fractions of a 1440 by 900 viewport, plus where detail opens when the first item of main's first collection is clicked: inline, a side panel, a new page, an overlay or elsewhere. When main shows no list row, or the click shows nothing new, the placement is unmeasured: that design fails with its own finding naming the cause and its URL, and is compared with no other design. 2 measured designs are within tolerance when they have the same landmarks in the same order, every edge and size is within 0.08 of the other's, and detail opens in the same place.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+ {"id":"speed.budgets","profile":"app","layer":"runtime","checker":"audit","status":"owner","rule":"Everything is blazing fast, measured with script, LCP and INP budgets at the viewport matrix.","fix":"cut the script or the work on the slow path until the budget holds","why_not_stronger":"Speed is a measurement of the running page, so only a browser that loads it and acts on it can take it.","proposed":"On the load with the API held to 100 ms: largest contentful paint by 1200 ms, and at most 300 KB of script as encoded on the wire. On the driver's clicks and hovers: no event-timing entry longer than 100 ms.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"process.three-options","profile":"both","layer":"judgment","checker":"eval:three-options","status":"owner","rule":"For a large redesign, draw about 3 structurally different options, then wait for a choice before coding. Designers receive the gates and the jobs, never layout patterns or earlier rounds.","fix":"stop coding, draw 3 options that differ in structure, and ask for a pick","why_not_stronger":"design.diversity tests that the options differ in structure, but whether a change is a large redesign, and waiting for a pick, need judgment.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"process.study-apps","profile":"both","layer":"judgment","checker":"eval:study-apps","status":"owner","rule":"Study real production apps that solve the same problem, through Mobbin or an installed design tool, before inventing a pattern.","fix":"name 3 real apps that solve this, note what they share, and start from that","why_not_stronger":"Which apps are relevant needs judgment, and the study itself is research.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"},{"credit":"How to unslop your UI, a slide deck by gkurttech","words":"idea only, not quoted"}]}
+-{"id":"process.critique-delete","profile":"both","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"Critique your own screen, then delete more, before showing it, and keep pages simple but not bland.","fix":"list what the screen can lose, delete it, then do 1 more pass","why_not_stronger":"Deciding what can go needs the job and judgment.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"},{"credit":"How to unslop your UI, a slide deck by gkurttech","words":"idea only, not quoted"}]}
+-{"id":"process.zombie-code","profile":"app","layer":"judgment","checker":"eval:critique-delete","status":"owner","rule":"When removing UI, delete the plumbing and code it no longer needs.","fix":"follow the removed UI's data and handlers back and delete what nothing else uses","why_not_stronger":"Dead-code tools find unused exports but not plumbing still called by nothing visible, so it needs judgment until a dead-code lint runs.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}
+-{"id":"process.agent-cli","profile":"app","layer":"judgment","checker":"eval:agent-cli","status":"owner","rule":"When an agent or a CLI shares the flow, its API and CLI carry the interactive steps, so the screen holds less.","fix":"move the multi-step interaction behind the API or CLI command that already does it, and leave the screen 1 action that starts it","why_not_stronger":"Which steps the API, the CLI or an agent can carry depends on the product and its users, which no check reads.","sources":[{"from":"the owner's ruling, kept privately","words":"recorded privately"}]}

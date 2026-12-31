@@ -1,0 +1,10 @@
+:root {
+  --surface: #fafafa;
+  --line: oklch(0.9 0 0);
+}
+
+.tag {
+  color: var(--color-kind-agent);
+  border-color: var(--line);
+  fill: url(#fade);
+}

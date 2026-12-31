@@ -1,0 +1,7 @@
+/* Critical and low look alike, and the file exempts them, but the ruling allows only info with ok and low with high, so the exemption is refused. */
+:root {
+  --color-severity-critical: #999999;
+  --color-severity-low: #9a9a9a;
+  --color-severity-high: #555555;
+  --lightness-exempt-critical-low: --color-severity-critical --color-severity-low "critical always shows its word";
+}

@@ -1,0 +1,6 @@
+/* Each status sits 1 lightness step from the one declared before it, but failed and unknown, which are not neighbours, look alike. */
+:root {
+  --status-failed: #555555;
+  --status-passed: #999999;
+  --status-unknown: #5a5a5a;
+}

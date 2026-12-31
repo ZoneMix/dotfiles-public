@@ -1,0 +1,18 @@
+/* Every form a browser reads past without losing a token, with each status 1 lightness step from the next. */
+/* a comment
+   across 2 lines */
+:root {
+  --status-ok: #888888;
+  --a: "first \
+second /* ; } {";
+  /* /* nested opener */
+  --status-warn: #555555;
+  /* "a string */ --status-danger: #222222; /* " in a comment */
+  --n: 'q/*'; --m: "a\"/*"; --o: 'it\'s';
+  --status-failed:
+    #bbbbbb;
+  --z: '*/';
+  --bg: url(a/*b{c}.png); --bg2: url( "d/*e" ); --bg3: u\72l(f/*g);
+  --e: \"; --f: x\/*; --g: [}] (;);
+  --status-\69nfo: #eeeeee;
+}

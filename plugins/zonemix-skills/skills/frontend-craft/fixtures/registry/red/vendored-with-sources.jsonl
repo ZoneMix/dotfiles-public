@@ -1,0 +1,2 @@
+{"form":"vendored","from":"frontend-craft"}
+{"id":"text.button-label","profile":"both","layer":"runtime","checker":"check-ui","rule":"Buttons name the exact action.","fix":"name the action on the button","sources":[{"from":"pasted notes","words":"Name the action."}]}

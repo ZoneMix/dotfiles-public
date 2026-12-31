@@ -1,0 +1,15 @@
+#!/bin/sh
+# fake-decisions: stands in for the owner's decision channel in the eng-mode tests, named by its
+# absolute path in ENG_MODE_DECISIONS_CMD or the decisions-command file of a scratch home.
+# `fake-decisions log --grep=<word>` prints, as one JSON array, the entries of the array in the
+# file FAKE_DECISIONS_LOG names whose id holds <word>, oldest first, as the real log does. With
+# FAKE_DECISIONS_EXIT set it fails with that status instead. Any other call is refused with status 64.
+if [ -n "${FAKE_DECISIONS_EXIT:-}" ]; then
+  echo "fake-decisions: failing with status $FAKE_DECISIONS_EXIT, as FAKE_DECISIONS_EXIT says" >&2
+  exit "$FAKE_DECISIONS_EXIT"
+fi
+if [ "$#" -ne 2 ] || [ "$1" != log ] || [ "${2#--grep=}" = "$2" ]; then
+  echo "fake-decisions: unexpected call: fake-decisions $*" >&2
+  exit 64
+fi
+exec jq -c --arg w "${2#--grep=}" '[.[] | select(.id | contains($w))]' "$FAKE_DECISIONS_LOG"

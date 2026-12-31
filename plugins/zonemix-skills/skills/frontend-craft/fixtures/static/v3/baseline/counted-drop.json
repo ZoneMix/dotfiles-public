@@ -1,0 +1,7 @@
+{
+  "$counted": ["colour.default-palette", "spacing.scale"],
+  "baseline/first/off-scale.html": {
+    "colour.default-palette": 1,
+    "spacing.scale": 3
+  }
+}

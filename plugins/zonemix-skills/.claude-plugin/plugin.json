@@ -1,0 +1,9 @@
+{
+  "name": "zonemix-skills",
+  "version": "0.2.0",
+  "description": "Engineering mode as the 1 entry for any project, frontend craft, prompt collecting, tutoring and plain writing",
+  "author": {
+    "name": "zonemix"
+  },
+  "keywords": ["eng-mode", "engineering", "lessons", "testing", "harness", "research", "frontend"]
+}

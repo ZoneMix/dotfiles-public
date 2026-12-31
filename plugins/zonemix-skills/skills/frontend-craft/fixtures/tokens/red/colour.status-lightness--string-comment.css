@@ -1,0 +1,9 @@
+/* A /* inside the exemption's reason is string text, not a comment, so warn and danger, which look like ok, are still read and fail. */
+:root {
+  --status-ok: #2e7d32;
+  --status-info: #2e7d33;
+  --lightness-exempt-info-ok: --status-info --status-ok "see a/*b";
+  --status-warn: #2e7d32;
+  --status-danger: #2e7d32;
+  --note: "x*/";
+}

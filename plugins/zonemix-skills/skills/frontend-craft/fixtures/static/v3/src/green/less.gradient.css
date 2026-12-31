@@ -1,0 +1,4 @@
+.fade {
+  mask-image: linear-gradient(to bottom, black, transparent);
+  background-color: var(--surface);
+}

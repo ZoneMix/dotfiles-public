@@ -1,0 +1,10 @@
+/* The exemption names a ruled pair, but info and ok never sit in 1 selector together, so it exempts nothing and fails. */
+:root {
+  --status-failed: #555555;
+  --status-info: #999999;
+  --lightness-exempt-info-ok: --status-info --status-ok "info and ok always show their words";
+}
+.dark {
+  --status-failed: #555555;
+  --status-ok: #999999;
+}

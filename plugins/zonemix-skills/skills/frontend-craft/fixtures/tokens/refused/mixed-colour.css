@@ -1,0 +1,5 @@
+:root {
+  --status-failed: #600010;
+  --status-warn: #ffd9a0;
+  --status-ok: color-mix(in oklch, #b00020 90%, white);
+}

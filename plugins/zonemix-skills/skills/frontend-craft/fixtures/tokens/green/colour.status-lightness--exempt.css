@@ -1,0 +1,7 @@
+/* Info and ok look alike, and the file exempts that 1 ruled pair by role, under the --color- prefix; every other pair stays 1 lightness step apart. */
+:root {
+  --color-status-failed: #555555;
+  --color-status-ok: #999999;
+  --status-info: #9a9a9a;
+  --lightness-exempt-info-ok: --status-info --color-status-ok "info always shows its word and a pulse";
+}
