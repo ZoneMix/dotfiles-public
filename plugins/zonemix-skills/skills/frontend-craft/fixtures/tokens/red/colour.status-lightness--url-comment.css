@@ -1,0 +1,7 @@
+/* An unquoted url() runs to its closing parenthesis, so the comment opener in it is text and warn, which looks like ok, is read and fails. */
+:root {
+  --status-ok: #2e7d32;
+  --bg: url(a/*b);
+  --status-warn: #2e7d32;
+  --c: "*/";
+}

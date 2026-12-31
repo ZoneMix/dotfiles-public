@@ -1,0 +1,7 @@
+@import "tailwindcss";
+
+@theme {
+  --color-*: initial;
+  --color-card: light-dark(#ffffff, #18181b);
+  --color-ink: light-dark(#12161e, #e4e4e7);
+}

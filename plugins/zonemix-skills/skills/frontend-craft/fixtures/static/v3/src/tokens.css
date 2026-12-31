@@ -1,0 +1,17 @@
+:root {
+  --pair-card: 255 255 255;
+  --pair-raised: 239 242 246;
+  --pair-hover: 223 228 236;
+  --pair-ink: 18 22 30;
+  --pair-subtle: 82 91 105;
+  --pair-danger: #883133;
+}
+
+.dark {
+  --pair-card: 24 24 27;
+  --pair-raised: 39 39 42;
+  --pair-hover: 63 63 70;
+  --pair-ink: 228 228 231;
+  --pair-subtle: 154 154 164;
+  --pair-danger: #d57573;
+}

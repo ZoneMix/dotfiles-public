@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Open a URL for an agent in a window that starts on the agent display and never takes the owner's focus.
+#   agent-open-url [-a APP] URL
+# Ardia (also the default browser when it is Ardia) goes through ardia-tab, in AGENT_ARDIA_PROFILE (default
+# "default"). Chromium-based APPs run as an agent-only instance (its own profile under ~/.local/state/agent-browser)
+# that opens each URL in a background window placed on the agent display through its DevTools port. Other browsers open
+# with open -g and are moved there by ardia-park. Windows that existed before are never touched.
+# Exit codes: 1 no new window appeared, 2 agent display not set or not connected, 3 window did not land, 64 usage.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PARK="$HERE/ardia-park"
+DISPLAY_TOOL="$HERE/agent-display"
+STATE=${AGENT_BROWSER_STATE:-$HOME/.local/state/agent-browser}
+CHROMIUM_RE='^(Google Chrome|Microsoft Edge|Brave Browser|Chromium)$'
+
+usage() { sed -n '2,8p' "$0" >&2; exit 64; }
+
+default_browser() {
+  plutil -convert json -o - "$HOME/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist" \
+    2>/dev/null | jq -r '.LSHandlers[]? | select(.LSHandlerURLScheme == "https") | .LSHandlerRoleAll' | head -1
+}
+
+# Waits for a new window of app regex $1 since snapshot $2, then floats it and checks it is on the agent display.
+park_new() {
+  local rc err
+  for _ in $(seq 1 30); do
+    rc=0
+    { err=$("$PARK" park --app "$1" "$2" 2>&1 1>&3); } 3>&1 || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      1) sleep 0.5 ;;
+      2) echo "agent-open-url: the agent display is not connected; leaving the window where it opened" >&2; return 2 ;;
+      *) echo "$err" >&2; return "$rc" ;;
+    esac
+  done
+  echo "agent-open-url: no new $1 window appeared" >&2
+  return 1
+}
+
+# Prints the DevTools port of the agent instance on $1, or fails when it is not running with one.
+devtools_port() {
+  local port
+  port=$(head -1 "$1/DevToolsActivePort" 2>/dev/null) || return 1
+  [[ "$port" =~ ^[0-9]+$ ]] && curl -sf -m 2 "http://127.0.0.1:$port/json/version" > /dev/null || return 1
+  echo "$port"
+}
+
+# Starts the agent instance with no window and a DevTools port on loopback, detached from this shell.
+start_instance() {
+  local bin=$1 udd=$2
+  mkdir -p "$udd"
+  rm -f "$udd/DevToolsActivePort"
+  "$DISPLAY_TOOL" chrome-prefs "$udd" 2>/dev/null || true
+  nohup "$bin" --user-data-dir="$udd" --no-first-run --no-default-browser-check --no-startup-window \
+    --remote-debugging-port=0 < /dev/null > /dev/null 2>&1 &
+  disown
+  for _ in $(seq 1 100); do
+    devtools_port "$udd" > /dev/null && return 0
+    sleep 0.1
+  done
+  echo "agent-open-url: $bin started but wrote no DevTools port in 10 seconds" >&2
+  return 1
+}
+
+chromium_window() {
+  local app=$1 url=$2 bin udd frame snap
+  bin="/Applications/$app.app/Contents/MacOS/$app"
+  [ -x "$bin" ] || { echo "agent-open-url: $bin not found" >&2; return 1; }
+  udd="$STATE/$(printf '%s' "$app" | tr -c 'A-Za-z0-9' '-')"
+  frame=$("$DISPLAY_TOOL" window-frame) || { echo "agent-open-url: opening $url where $app chooses" >&2; frame="100 100 1600 1100"; }
+  snap=$(mktemp "${TMPDIR:-/tmp}/agent-open-url.XXXXXX")
+  "$PARK" snapshot --app "^$app\$" "$snap"
+  if ! devtools_port "$udd" > /dev/null; then
+    if [ -e "$udd/SingletonLock" ] && kill -0 "$(readlink "$udd/SingletonLock" | sed 's/.*-//')" 2>/dev/null; then
+      echo "agent-open-url: the agent $app on $udd runs without a DevTools port; quit it and try again" >&2
+      rm -f "$snap"; return 1
+    fi
+    start_instance "$bin" "$udd" || { rm -f "$snap"; return 1; }
+  fi
+  # shellcheck disable=SC2086 # frame is four numbers
+  node "$HERE/agent_cdp_window.mjs" "$udd" "$url" $frame > /dev/null || { rm -f "$snap"; return 1; }
+  local rc=0
+  park_new "^$app\$" "$snap" || rc=$?
+  rm -f "$snap"
+  return "$rc"
+}
+
+app=""
+if [ "${1:-}" = "-a" ]; then
+  [ -n "${2:-}" ] || usage
+  app=$2; shift 2
+fi
+[ $# -eq 1 ] || usage
+url=$1
+
+if [ -z "$app" ] && [ "$(default_browser)" = com.ardia.browser ]; then app=Ardia; fi
+
+if [ "$app" = Ardia ]; then
+  exec "$HERE/ardia-tab" "${AGENT_ARDIA_PROFILE:-default}" "$url"
+elif [[ "$app" =~ $CHROMIUM_RE ]]; then
+  chromium_window "$app" "$url"
+else
+  snap=$(mktemp "${TMPDIR:-/tmp}/agent-open-url.XXXXXX")
+  trap 'rm -f "$snap"' EXIT
+  re='^(Safari|Firefox|Arc)$'
+  [ -z "$app" ] || re="^$(printf '%s' "$app" | sed 's/[][\.*^$+?(){}|/]/\\&/g')\$"
+  "$PARK" snapshot --app "$re" "$snap"
+  if [ -n "$app" ]; then open -g -a "$app" "$url"; else open -g "$url"; fi
+  park_new "$re" "$snap"
+fi

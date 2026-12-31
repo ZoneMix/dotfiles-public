@@ -1,0 +1,8 @@
+:root {
+  --status-failed: #600010;
+  --status-ok: #a0d8b0;
+  --status-failed-label: "Failed";
+  --status-gap: 8px;
+  --status-width: calc(2 * 8px);
+  --status-ease: 0.2s;
+}

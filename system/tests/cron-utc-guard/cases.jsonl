@@ -1,0 +1,14 @@
+{"expect": "deny", "why": "a 05:49Z check set to a local hour would fire 8 hours early", "tz": "UTC", "input": {"cron": "49 21 13 12 *", "recurring": false, "prompt": "Nightly backup check. Runs at 2026-12-14T05:49Z. Confirm date -u is at or after 2026-12-14T05:46:08Z first."}}
+{"expect": "allow", "why": "the same check with the right fields", "tz": "UTC", "input": {"cron": "49 5 14 12 *", "recurring": false, "prompt": "Nightly backup check. Runs at 2026-12-14T05:49Z. Confirm date -u is at or after 2026-12-14T05:46:08Z first."}}
+{"expect": "deny", "why": "a report meant for 14:03Z set to 06:03", "tz": "UTC", "input": {"cron": "3 6 14 12 *", "recurring": false, "durable": true, "prompt": "Weekly report. Runs at 2026-12-14T14:03Z."}}
+{"expect": "allow", "why": "the report at the right hour", "tz": "UTC", "input": {"cron": "3 14 14 12 *", "recurring": false, "durable": true, "prompt": "Weekly report. Runs at 2026-12-14T14:03Z."}}
+{"expect": "deny", "why": "a not-before time is not the run time", "tz": "UTC", "input": {"cron": "50 5 14 12 *", "recurring": false, "prompt": "Confirm date -u is at or after 2026-12-14T05:46:08Z, then run the check once."}}
+{"expect": "deny", "why": "a local time alone names no UTC run time", "tz": "UTC", "input": {"cron": "57 11 10 12 *", "recurring": false, "prompt": "Morning status (09:00 local time, 2026-12-10)."}}
+{"expect": "deny", "why": "right hour on the wrong day", "tz": "UTC", "input": {"cron": "49 5 13 12 *", "recurring": false, "prompt": "Runs at 2026-12-14T05:49Z."}}
+{"expect": "deny", "why": "two different run times", "tz": "UTC", "input": {"cron": "49 5 14 12 *", "recurring": false, "prompt": "Runs at 2026-12-14T05:49Z. If it misses, runs at 2026-12-14T06:49Z."}}
+{"expect": "deny", "why": "a step field is not a one-shot time", "tz": "UTC", "input": {"cron": "*/5 * * * *", "recurring": false, "prompt": "Runs at 2026-12-14T05:50Z."}}
+{"expect": "deny", "why": "an impossible run time", "tz": "UTC", "input": {"cron": "49 5 31 2 *", "recurring": false, "prompt": "Runs at 2026-02-31T05:49Z."}}
+{"expect": "allow", "why": "seconds in the run time and a fires-at wording", "tz": "UTC", "input": {"cron": "49 5 14 12 *", "recurring": false, "prompt": "Fires at 2026-12-14T05:49:30Z."}}
+{"expect": "allow", "why": "the same run time named twice", "tz": "UTC", "input": {"cron": "3 14 14 12 *", "recurring": false, "prompt": "Run time: 2026-12-14T14:03Z. It runs at 2026-12-14T14:03Z once."}}
+{"expect": "allow", "why": "fields read in the scheduler's own zone", "tz": "America/Denver", "input": {"cron": "49 22 13 12 *", "recurring": false, "prompt": "Runs at 2026-12-14T05:49Z."}}
+{"expect": "allow", "why": "recurring jobs are out of scope", "tz": "UTC", "input": {"cron": "11 * * * *", "recurring": true, "prompt": "Hourly loop tick."}}

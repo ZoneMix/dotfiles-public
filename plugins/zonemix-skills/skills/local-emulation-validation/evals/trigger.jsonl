@@ -1,0 +1,24 @@
+{"id": "criticals-no-host", "prompt": "These 20 critical findings have no live host. Build each one locally and prove it.", "load": true}
+{"id": "plan-batch", "prompt": "Plan a batch of local emulations for the true positives that couldn't be exploited live.", "load": true}
+{"id": "stage-down", "prompt": "The stage is down, so reproduce APP-1234 against a local build of the repo at the finding's commit.", "load": true}
+{"id": "guard-and-build", "prompt": "Run the build guard on this copied repo and build it in Docker with no network.", "load": true}
+{"id": "passive-sqli", "prompt": "We're in passive mode. Prove the SQL injection in finding 88 end to end against a local container.", "load": true}
+{"id": "review-transcripts", "prompt": "Review the local emulation transcripts from last night's batch.", "load": true}
+{"id": "split-batches", "prompt": "Pick the criticals with no local-emulation record yet and split them into batches of 25.", "load": true}
+{"id": "chain-holds", "prompt": "This high's severity rests on an auth bypass chain. Build it locally and see if the chain holds.", "load": true}
+{"id": "record-result", "prompt": "Record the local emulation result for APP-902 without touching the exploited field.", "load": true}
+{"id": "poc-correction", "prompt": "The lab PoC for finding 41 failed as written but a fixed version works locally. What do I record?", "load": true}
+{"id": "lab-cleanup", "prompt": "Clean up the e2e-lab containers and images for APP-77 once you've reproduced it.", "load": true}
+{"id": "no-test-identity", "prompt": "We have no test identity for this IdP-backed app. Stand up the vulnerable service locally with stand-ins and prove the IDOR.", "load": true}
+{"id": "live-ssrf", "prompt": "Test this endpoint live for SSRF.", "load": false}
+{"id": "prune-tests", "prompt": "Review these unit tests and prune the ones that test nothing.", "load": false}
+{"id": "compose-dev", "prompt": "Write a docker-compose file for our local dev stack.", "load": false}
+{"id": "work-inbox", "prompt": "Work the triage inbox and approve the notification candidate.", "load": false}
+{"id": "tracker-defect", "prompt": "Write the tracker defect for this finding.", "load": false}
+{"id": "start-engagement", "prompt": "Start an engagement against the new staging host.", "load": false}
+{"id": "new-vm", "prompt": "Create a Linux VM for testing.", "load": false}
+{"id": "blind-ssrf-callback", "prompt": "Get me a callback URL to prove this blind SSRF.", "load": false}
+{"id": "ip-owner", "prompt": "Find which AWS account owns this IP 203.0.113.10.", "load": false}
+{"id": "e2e-tests", "prompt": "Run our Playwright e2e tests against the web app.", "load": false}
+{"id": "exploit-crash", "prompt": "Exploit this crash in the parser binary.", "load": false}
+{"id": "tdd-masking", "prompt": "Write tests for the secret masking function first, then implement it.", "load": false}

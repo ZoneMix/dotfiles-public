@@ -1,0 +1,5 @@
+fix(gh): keep plain gh calls untouched
+
+The shim now finds the real gh; plain calls pass straight through.
+
+Refs: #12

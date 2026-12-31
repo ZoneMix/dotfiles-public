@@ -1,0 +1,1 @@
+{"id":"text.button-label","profile":"both","layer":"runtime","checker":"check-ui","status":"owner","rule":"Buttons name the exact action.","fix":"name the action on the button","why_not_stronger":"Labels come from props and data.","sources":[{"from":"/Users/me/notes/paste.md","words":"Name the action."}]}

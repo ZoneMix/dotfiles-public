@@ -1,0 +1,6 @@
+/* A brace inside brackets closes no rule, so warn, which looks like ok, is read in .dark beside ok and fails. */
+.dark {
+  --status-ok: #2e7d32;
+  --a: [}];
+  --status-warn: #2e7d32;
+}

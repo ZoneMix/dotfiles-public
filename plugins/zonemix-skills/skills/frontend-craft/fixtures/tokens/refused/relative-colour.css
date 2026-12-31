@@ -1,0 +1,5 @@
+:root {
+  --status-failed: #600010;
+  --status-warn: #ffd9a0;
+  --status-ok: rgb(from #b00020 r g b);
+}

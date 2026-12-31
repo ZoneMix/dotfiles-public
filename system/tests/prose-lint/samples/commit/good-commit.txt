@@ -1,0 +1,6 @@
+fix(gh): keep plain gh calls untouched — plain style title
+
+The shim now finds the real gh on PATH, so gh api and gh pr view pass straight through.
+
+Refs: #12
+# Please enter the commit message for your changes.

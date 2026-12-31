@@ -1,0 +1,3 @@
+fix(hooks): close the gap the coordinator tracked
+
+This closes FU-112 from the follow-up list.

@@ -1,0 +1,12 @@
+@theme {
+  --color-severity-high: oklch(0.45 0.17 25);
+  --color-severity-medium: oklch(0.62 0.16 60);
+  --color-severity-low: oklch(0.8 0.14 95);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-severity-high: oklch(0.7 0.17 25);
+    --color-severity-medium: oklch(0.74 0.16 60);
+  }
+}

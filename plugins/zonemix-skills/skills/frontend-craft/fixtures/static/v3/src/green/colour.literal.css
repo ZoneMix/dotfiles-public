@@ -1,0 +1,11 @@
+:root {
+  --kind-agent: 37 99 235;
+  --brand: #2563eb;
+}
+
+.tag {
+  color: rgb(var(--kind-agent));
+  background: url(#fade);
+  border-color: transparent;
+  box-shadow: 0 0 #0000;
+}

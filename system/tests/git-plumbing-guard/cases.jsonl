@@ -1,0 +1,39 @@
+{"expect":"deny","why":"commit-tree builds a commit no hook sees","command":"git commit-tree 4b825dc -p HEAD -m 'chore: archive'","names":"run `git commit`"}
+{"expect":"deny","why":"a -C prefix still names commit-tree","command":"git -C /repo commit-tree 4b825dc -m x"}
+{"expect":"deny","why":"a -c prefix still names commit-tree","command":"git -c user.name=x -c user.email=x@example.invalid commit-tree 4b825dc -m x"}
+{"expect":"deny","why":"commit-tree inside a command substitution","command":"C=$(git commit-tree \"$T\" -p HEAD -m x) && echo $C"}
+{"expect":"deny","why":"commit-tree in a sh -c script","command":"bash -c 'git commit-tree 4b825dc -m x'"}
+{"expect":"deny","why":"a full path to git","command":"/usr/bin/git commit-tree 4b825dc -m x"}
+{"expect":"deny","why":"mktree writes a tree object","command":"git mktree < tree.txt"}
+{"expect":"deny","why":"write-tree writes the index as a tree","command":"GIT_INDEX_FILE=/tmp/idx git write-tree"}
+{"expect":"deny","why":"write-tree after a cd","command":"cd /repo && git write-tree"}
+{"expect":"deny","why":"update-ref moves a ref with no hook","command":"git update-ref refs/heads/main abc123","names":"git branch -f"}
+{"expect":"deny","why":"update-ref -d deletes a ref","command":"git -C /repo update-ref -d refs/heads/topic","names":"git branch -D"}
+{"expect":"deny","why":"hash-object -w writes a blob that skips the clean filter","command":"git hash-object -w --no-filters note.md","names":"so its clean filter runs"}
+{"expect":"deny","why":"hash-object -w after --stdin","command":"printf x | git hash-object --stdin -w"}
+{"expect":"deny","why":"replace swaps one object for another","command":"git replace HEAD abc123","names":"git replace -l"}
+{"expect":"deny","why":"replace -d removes a replacement ref","command":"git replace -d abc123"}
+{"expect":"deny","why":"fast-import writes commits from a stream","command":"git fast-import < stream.fi"}
+{"expect":"deny","why":"merge-tree --write-tree writes the merged tree","command":"git merge-tree --write-tree main topic","names":"git merge --no-commit --no-ff"}
+{"expect":"deny","why":"merge-tree with 2 commits runs write-tree mode by default","command":"git merge-tree main topic"}
+{"expect":"deny","why":"merge-tree --merge-base still runs write-tree mode","command":"git merge-tree --merge-base abc main topic"}
+{"expect":"deny","why":"merge-tree --stdin runs write-tree mode","command":"git merge-tree --stdin < pairs"}
+{"expect":"allow","why":"a normal commit runs the hooks","command":"git commit -m 'chore: archive the note'"}
+{"expect":"allow","why":"a commit message may name commit-tree","command":"git commit -m 'docs: never build commits with git commit-tree'"}
+{"expect":"allow","why":"hash-object without -w writes nothing","command":"git hash-object note.md"}
+{"expect":"allow","why":"hash-object --stdin without -w writes nothing","command":"printf x | git hash-object --stdin"}
+{"expect":"allow","why":"replace with no arguments lists","command":"git replace"}
+{"expect":"allow","why":"replace -l lists","command":"git replace -l 'abc*'"}
+{"expect":"allow","why":"merge-tree with a base and 2 commits is the read-only trivial mode","command":"git merge-tree abc main topic"}
+{"expect":"allow","why":"git quoted for ssh runs on the host","command":"ssh host 'git commit-tree 4b825dc -m x'"}
+{"expect":"allow","why":"git in an echo is text","command":"echo git update-ref refs/heads/main abc"}
+{"expect":"allow","why":"a grep for the word is a read","command":"grep -rn 'commit-tree' scripts/"}
+{"expect":"allow","why":"read-only plumbing passes","command":"git cat-file -p HEAD && git ls-tree HEAD && git rev-parse HEAD && git show-ref"}
+{"expect":"allow","why":"a push runs the pre-push hook","command":"git -C /repo push origin HEAD:main"}
+{"expect":"deny","why":"a git call after if is read (update-ref)","command":"if git update-ref refs/heads/x abc123; then :; fi"}
+{"expect":"deny","why":"a git call after while is read (update-ref)","command":"while git update-ref refs/heads/x abc123; do :; done"}
+{"expect":"deny","why":"a git call after until is read (update-ref)","command":"until git update-ref refs/heads/x abc123; do :; done"}
+{"expect":"deny","why":"a git call after elif is read (update-ref)","command":"if false; then :; elif git update-ref refs/heads/x abc123; then :; fi"}
+{"expect":"deny","why":"a git call after then is read (update-ref)","command":"if true; then git update-ref refs/heads/x abc123; fi"}
+{"expect":"deny","why":"a git call after do is read (update-ref)","command":"for i in 1; do git update-ref refs/heads/x abc123; done"}
+{"expect":"deny","why":"a git call after ! is read (update-ref)","command":"! git update-ref refs/heads/x abc123"}

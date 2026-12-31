@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+
+  --surface-page: light-dark(#ffffff, #141517);
+  --surface-card: light-dark(#f7f8f9, #1c1e21);
+  --surface-inset: light-dark(#eef0f2, #0f1012);
+
+  --text-primary: light-dark(#16181d, #eceef0);
+  --text-secondary: light-dark(#525862, #a8aeb8);
+  --text-link: light-dark(oklch(0.48 0.15 255), oklch(0.76 0.11 255));
+
+  --action-primary: light-dark(oklch(0.48 0.15 255), oklch(0.76 0.11 255));
+  --text-on-action: light-dark(#ffffff, #141517);
+
+  --border-subtle: light-dark(#dfe2e6, #2c2f34);
+  --border-control: light-dark(#7a808a, #7a808a);
+
+  --status-failed: light-dark(oklch(0.28 0.11 25), oklch(0.64 0.17 25));
+  --status-warning: light-dark(oklch(0.39 0.07 65), oklch(0.76 0.17 65));
+  --status-ok: light-dark(oklch(0.5 0.11 160), oklch(0.88 0.17 160));
+
+  --space-0: 0rem;
+  --space-4: 0.25rem;
+  --space-8: 0.5rem;
+  --space-16: 1rem;
+  --space-24: 1.5rem;
+  --space-32: 2rem;
+  --space-48: 3rem;
+
+  --radius-none: 0rem;
+  --radius-control: 0.375rem;
+  --radius-card: 0.5rem;
+
+  --width-page: 72rem;
+  --width-form: 32rem;
+  --height-control: 2.25rem;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font: 0.9375rem/1.5 system-ui, sans-serif;
+}

@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --spacing: 0.5rem;
+  --color-kind-agent: oklch(0.6 0.15 250);
+  --color-red-500: oklch(0.6 0.2 25);
+  --color-pair-card: #ffffff;
+  --color-pair-raised: #eff2f6;
+  --color-pair-hover: #dfe4ec;
+  --color-pair-ink: #12161e;
+  --color-pair-subtle: #525b69;
+  --color-pair-danger: #883133;
+  --color-both-card: light-dark(#ffffff, #18181b);
+  --color-both-ink: light-dark(#12161e, #e4e4e7);
+  --color-both-faint: light-dark(#525b69, #52525b);
+}
+
+.dark {
+  --color-pair-card: #18181b;
+  --color-pair-raised: #27272a;
+  --color-pair-hover: #3f3f46;
+  --color-pair-ink: #e4e4e7;
+  --color-pair-subtle: #9a9aa4;
+  --color-pair-danger: #d57573;
+}

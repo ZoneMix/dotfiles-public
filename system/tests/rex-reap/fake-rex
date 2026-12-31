@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Stands in for rex in run.sh. $FAKE/sessions holds id<TAB>label<TAB>tab count; $FAKE/down makes every call fail.
+set -euo pipefail
+[[ ! -e "$FAKE/down" ]] || exit 4
+case "$1" in
+  ls) jq -Rn '{sessions: [inputs | split("\t") | {session_id: .[0], label: .[1]}]}' < "$FAKE/sessions" ;;
+  session)
+    row="$(grep "^$3" "$FAKE/sessions")"
+    jq -n --arg row "$row" '($row | split("\t")) as $r
+      | {session_id: $r[0], label: $r[1], windows: (if $r[2] == "0" then null else [{}] end)}'
+    ;;
+  kill)
+    grep -v "^$2" "$FAKE/sessions" > "$FAKE/next" || true
+    mv "$FAKE/next" "$FAKE/sessions"
+    ;;
+esac

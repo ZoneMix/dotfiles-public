@@ -1,0 +1,7 @@
+alias -- g=git
+alias -- gc='git commit'
+alias -- gcmsg='git commit --message'
+alias -- gcn='git commit --verbose --no-edit'
+alias -- gm='git merge'
+alias -- gwip='git add -A; git commit --no-verify --no-gpg-sign --message "--wip-- [skip ci]"'
+alias -- ll='ls -l'

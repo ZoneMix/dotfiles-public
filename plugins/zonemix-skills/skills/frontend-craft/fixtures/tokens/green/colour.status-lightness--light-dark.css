@@ -1,0 +1,7 @@
+/* Each colour holds both its sides in light-dark(), 1 lightness step apart in each. */
+:root {
+  color-scheme: light dark;
+  --amber: light-dark(oklch(0.62 0.16 60), oklch(0.74 0.14 60));
+  --status-failed: light-dark(oklch(0.45 0.17 25), oklch(0.88 0.1 25));
+  --status-stale: var(--amber);
+}

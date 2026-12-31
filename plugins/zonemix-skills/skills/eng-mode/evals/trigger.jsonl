@@ -1,0 +1,24 @@
+{"id": "eng-mode-by-name", "prompt": "Switch to eng mode and pick up the next ticket in this repo.", "load": true}
+{"id": "join-midway", "prompt": "We're halfway through this branch already. Take it from here my usual way.", "load": true}
+{"id": "resume-refactor", "prompt": "Resume the config loader refactor in this repo from where the last session stopped.", "load": true}
+{"id": "fix-failing-test", "prompt": "The CI job for this repo fails on test_parse_ports. Find the cause and fix it.", "load": true}
+{"id": "review-branch", "prompt": "Review the changes on this branch before I merge them.", "load": true}
+{"id": "enforce-rule", "prompt": "Agents keep calling time.sleep in our tests. Make that stop for good.", "load": true}
+{"id": "bootstrap-checks", "prompt": "This repo has no lint, no type checking and no CI. Set up the basics.", "load": true}
+{"id": "fan-out-builders", "prompt": "Split these six tickets across parallel builder agents and land them on main.", "load": true}
+{"id": "prune-suite", "prompt": "Our test suite tripled in a month of agent work. Audit it and prune what doesn't earn its place.", "load": true}
+{"id": "re-three-clients", "prompt": "This repo has 3 HTTP client wrappers and agents keep picking the wrong one. Clean it up.", "load": true}
+{"id": "at-slim-claude-md", "prompt": "Our CLAUDE.md is 400 lines. Slim it down.", "load": true}
+{"id": "roadmap-to-tracker", "prompt": "Our 6-milestone roadmap is settled. Turn it into specs and tickets on the local .scratch tracker so agents can pick them up.", "load": true}
+{"id": "chat-reply", "prompt": "Draft a chat reply to a teammate saying the review is done.", "load": false}
+{"id": "journal-this", "prompt": "Journal this: finished the gateway retry work.", "load": false}
+{"id": "chart-spend", "prompt": "Make a bar chart of this week's model spend by project from this CSV.", "load": false}
+{"id": "ssrf-test", "prompt": "Test this web app's image fetch endpoint for SSRF.", "load": false}
+{"id": "idor-writeup", "prompt": "Write up this IDOR as a security finding report.", "load": false}
+{"id": "status-update", "prompt": "Write the end-of-day status update for the project.", "load": false}
+{"id": "explain-tla", "prompt": "In two sentences, what is TLA+?", "load": false}
+{"id": "translate-sentence", "prompt": "Translate 'the build is green' into Spanish.", "load": false}
+{"id": "study-guide", "prompt": "Combine my vault's content folder into one printable study guide.", "load": false}
+{"id": "excel-tracker", "prompt": "Add a status column with colours to the shared Excel tracker.", "load": false}
+{"id": "rebind-key", "prompt": "Rebind ctrl+s in my Claude Code keybindings.", "load": false}
+{"id": "who-owns-ip", "prompt": "Look up in the cloud asset inventory which team owns this IP address.", "load": false}

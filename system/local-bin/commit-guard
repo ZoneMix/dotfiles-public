@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook for Bash: deny a git commit that skips the repo's hooks or whose message leaks.
+
+The rule is that agents never pass --no-verify or -n to git commit, and that commit messages
+carry no personal paths, local ledger IDs or a denied identity. `git -c core.hooksPath=... commit` swaps the
+hooks out, so it skips them the same way, and git push --no-verify and git merge --no-verify skip theirs. The
+message is each -m and --message value, each -F file, each heredoc body, and the literal a <<< string or an
+echo or printf pipe feeds -F -, linted with prose-lint's commit-msg profile. The session shell's aliases, such as oh-my-zsh's gwip,
+are expanded first (COMMIT_GUARD_SHELL_DEFS names their source instead of the newest shell snapshot), and the
+script of a sh -c or bash -c is read one level down. Denied identities live only in a local file.
+
+A hook skip (--no-verify, -n, core.hooksPath) is under push-guard's warn-or-enforce switch: until the push
+approvals file holds `mode enforce`, or push-guard's enforce marker exists, it is logged to push-guard's warn
+log and allowed. The message checks always enforce.
+
+This guard catches the commands agents run by accident or by habit. It is not a sandbox, so a command built
+to dodge it can still run. Known limits:
+- a computed subcommand, such as `git $verb`
+- an alias defined in the same command
+- a script or program that runs git itself
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from git_words import (HEREDOC, cd_target, commit_args, expanded_segments, git_call, heredocs, resolve,  # noqa: E402
+                       shell_aliases, shell_script, words)
+
+RULING = "the rule is that agents never skip a repo's commit hooks"
+NO_VERIFY = ("git commit --no-verify (or -n, alone or in a bundle such as -an) blocked: it skips the repo's "
+             "pre-commit and commit-msg hooks, and " + RULING + ". Fix what the hook reports, then commit again "
+             "without the flag.")
+SKIPS = {"push": "pre-push hook", "merge": "pre-merge-commit and commit-msg hooks"}
+OTHER_NO_VERIFY = ("git %s --no-verify blocked: it skips the repo's %s the way git commit --no-verify skips the "
+                   "commit hooks, and " + RULING + ". Fix what the hook reports, then %s again without the flag.")
+HOOKS_PATH = ("git -c core.hooksPath=... commit blocked: pointing core.hooksPath elsewhere skips the repo's commit "
+              "hooks the same way --no-verify does, and " + RULING + ". Commit with the repo's own hooks.")
+LINT = ("git commit blocked: the rule is that commit messages carry no personal paths or local ledger "
+        "IDs, and commit messages carry no AWS identifiers or credentials. "
+        "prose-lint --profile commit-msg found:\n%s\nRewrite the message, or end a line that must keep its match "
+        "with 'prose-lint allow <rule>: <reason>'.")
+IDENTITY = ("git commit blocked: the message names an identity listed in ~/.agents/identity-deny.local, and the rule "
+            "is that commit messages never carry the wrong identity. Remove it, and take any "
+            "trailer's identity from this repo's git config.")
+STDIN = ("git commit -F - blocked: the message comes from standard input that commit-guard cannot read, so it "
+         "cannot be checked for personal paths, ledger IDs or a denied identity. Pass the message with -m, or "
+         "write it to a file and pass -F <file>.")
+MISSING = ("git commit blocked: prose-lint is missing beside commit-guard, so the message cannot be checked. "
+           "Run scripts/install-system.sh from the dotfiles repo.")
+HOOKS_KEY = re.compile(r"core\.hookspath", re.I)
+COMMIT_WORD = re.compile(r"(?:^|\s)commit(?=\s|$)")
+HERESTRING = re.compile(r"""<<<\s*(?:'([^']*)'|"([^"$`]*)"|([^\s'"$`;&|]+))(?=\s|$)""")
+PRINTF_SPEC = re.compile(r"%%|%[-+ 0#]*\d*(?:\.\d+)?[sbdiqcuxX]")
+MAX_FILE = 1 << 20
+
+
+def denied() -> list:
+    path = os.environ.get("GIT_IDENTITY_DENY_FILE") or os.path.expanduser("~/.agents/identity-deny.local")
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    return [l.strip().lower() for l in lines if l.strip() and not l.lstrip().startswith("#")]
+
+
+def read(base: str | None, path: str) -> str:
+    full = resolve(base, path) if base and path != "-" else None
+    try:
+        with open(full, encoding="utf-8", errors="replace") as f:
+            return f.read(MAX_FILE)
+    except (OSError, TypeError):
+        return ""
+
+
+def piped(seg: str) -> str | None:
+    """The text an echo or printf of literal words prints, or None when the command is another one or expands
+    a variable or a command."""
+    ws = words(seg)
+    if not ws or ws[0] not in ("echo", "printf") or re.search(r"[$`]", re.sub(r"'[^']*'", "", seg)):
+        return None
+    args = ws[1:]
+    if ws[0] == "echo":
+        while args and re.fullmatch(r"-[neE]+", args[0]):
+            args = args[1:]
+        text = " ".join(args)
+    else:
+        text = printf(args[1:] if args[:1] == ["--"] else args)
+    return text.replace("\\n", "\n").replace("\\t", "\t")
+
+
+def printf(args: list) -> str:
+    """What printf prints for literal arguments: the format is reused until every value is spent."""
+    fmt, vals, pieces, used = (args[0] if args else ""), list(args[1:]), [], [0]
+
+    def fill(m) -> str:
+        if m.group() == "%%":
+            return "%"
+        used[0] += 1
+        return vals.pop(0) if vals else ""
+
+    while True:
+        used[0] = 0
+        pieces.append(PRINTF_SPEC.sub(fill, fmt))
+        if not vals or not used[0]:
+            return "".join(pieces)
+
+
+def judge(text: str) -> str | None:
+    if not text.strip():
+        return None
+    low = text.lower()
+    if any(p in low for p in denied()):
+        return IDENTITY
+    lint = os.path.join(HERE, "prose-lint")
+    if not os.path.exists(lint):
+        return MISSING
+    out = subprocess.run([sys.executable, lint, "--profile", "commit-msg", "--name", "message"], input=text,
+                         capture_output=True, text=True, timeout=8)
+    return LINT % "\n".join(out.stdout.splitlines()[:8]) if out.returncode == 1 else None
+
+
+def skips_hooks(call, base: str | None = None) -> str | None:
+    if call.sub not in SKIPS:
+        return None
+    for a in call.args:
+        name = a.partition("=")[0]
+        if a == "--":
+            break
+        if len(name) > 8 and "--no-verify".startswith(name):
+            return OTHER_NO_VERIFY % (call.sub, SKIPS[call.sub], call.sub)
+    return None
+
+
+def check(cmd: str, cwd: str, aliases: dict, depth: int = 0) -> tuple:
+    """The reason to deny the command or None, the commit messages it carries, and the first hook skip or None."""
+    text, bodies = heredocs(cmd)
+    here, messages, commits, last, skip = cwd, [], 0, None, None
+    for op, seg in expanded_segments(text, aliases):
+        ws, before, last = words(seg), last, seg
+        moved = cd_target(ws)
+        if moved is not None:
+            here = resolve(here, moved) if here else None
+            continue
+        script = shell_script(ws) if depth == 0 else None
+        if script:
+            why, inner, inner_skip = check(script, here, {}, 1)
+            if why:
+                return why, [], skip
+            messages += inner
+            skip = skip or inner_skip
+            continue
+        call = git_call(ws)
+        skip = skip or (call and skips_hooks(call, resolve(here, call.target) if here else None)) or None
+        if not call or call.sub != "commit":
+            continue
+        commits += 1
+        opts = commit_args(call.args)
+        word = COMMIT_WORD.search(seg)
+        if opts.no_verify:
+            skip = skip or NO_VERIFY
+        elif HOOKS_KEY.search(seg[:word.start()] if word else seg):
+            skip = skip or HOOKS_PATH
+        if "-" in opts.files and not HEREDOC.search(seg):
+            literal = HERESTRING.search(seg)
+            stdin = "".join(g or "" for g in literal.groups()) if literal else (
+                piped(before) if op == "|" and before else None)
+            if stdin is None:
+                return STDIN, [], skip
+            messages.append(stdin)
+        base = resolve(here, call.target) if here else None
+        messages += list(opts.messages) + [read(base, f) for f in opts.files]
+    if commits:
+        messages += [body for _, body, _ in bodies]
+    return None, messages, skip
+
+
+def enforcing() -> bool:
+    """push-guard's switch: `mode enforce` in the approvals file (which sets the marker), else not after an
+    explicit `mode warn` (which clears it), else whether the marker exists."""
+    marker = os.environ.get("PUSH_GUARD_ENFORCED") or os.path.expanduser("~/.agents/push-guard-enforced")
+    approvals = os.environ.get("PUSH_APPROVALS_FILE") or os.path.expanduser("~/.agents/push-approvals.local")
+    try:
+        with open(approvals, encoding="utf-8") as f:
+            modes = {m.group(1) for m in (re.fullmatch(r"\s*mode\s+(enforce|warn)\s*(?:#.*)?", line.rstrip("\n"))
+                                          for line in f) if m}
+    except OSError:
+        modes = set()
+    if "enforce" in modes:
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        open(marker, "a").close()
+        return True
+    if "warn" in modes:
+        if os.path.exists(marker):
+            os.remove(marker)
+        return False
+    return os.path.exists(marker)
+
+
+def log_skip(data: dict, why: str) -> None:
+    """Appends a would-deny to push-guard's warn log, in its format."""
+    path = os.environ.get("PUSH_GUARD_LOG") or os.path.expanduser("~/.agents/push-guard-warn.log")
+    command = re.sub(r"://[^/@\s]+@", "://", (data.get("tool_input") or {}).get("command") or "")[:400]
+    row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "session": data.get("session_id") or "",
+           "repo": "", "verb": "no-verify", "cwd": data.get("cwd") or "", "command": command, "why": why}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def main() -> int:
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+        aliases = shell_aliases(os.environ.get("COMMIT_GUARD_SHELL_DEFS"))
+        why, messages, skip = check((data.get("tool_input") or {}).get("command") or "",
+                                    data.get("cwd") or os.getcwd(), aliases)
+        why = why or judge("\n\n".join(m for m in messages if m))
+        if not why and skip:
+            if enforcing():
+                why = skip
+            else:
+                log_skip(data, skip)
+        if why:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                     "permissionDecisionReason": why}}))
+    except Exception as exc:  # a hook must never break the session
+        print(f"commit-guard error: {exc}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

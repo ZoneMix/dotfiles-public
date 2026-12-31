@@ -1,0 +1,6 @@
+**/.claude/settings.local.json
+
+# Cross-harness local session checkpoint (never commit)
+.agents/SESSION.md
+
+**/.claude/.cc-writes/

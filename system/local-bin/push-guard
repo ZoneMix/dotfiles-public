@@ -1,0 +1,420 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: gate every git push, gh pr merge, GitHub API merge and force-push
+# on the approvals file below, which the owner edits and agents never do. Force-push is never allowed.
+# It starts warning only: until the file holds a `mode enforce` line,
+# each push it would deny is logged to the warn log with repo, verb and session, then allowed.
+# Aliases and functions in the session's shell are expanded first, so gpf! or ggpush cannot skip it.
+#
+# Threat model: it catches the pushes and merges agents run by accident or by habit. It reads shell text,
+# so it is not a sandbox, and a command built to dodge it can. Server-side branch protection is the layer
+# that holds. Known limits, not checked: a git subcommand computed at run time (git "$verb"), an alias
+# or function defined earlier in the same command, gh aliases that run a shell (gh alias set --shell),
+# a script or program that runs git push itself, and chmod or mv of the approvals file. Once `mode
+# enforce` has been seen, a marker file keeps it enforcing even if the approvals file goes missing.
+# shellcheck disable=SC2329 # the on_* handlers run from eval
+approvals="${PUSH_APPROVALS_FILE:-$HOME/.agents/push-approvals.local}"
+warn_log="${PUSH_GUARD_LOG:-$HOME/.agents/push-guard-warn.log}"
+marker="${PUSH_GUARD_ENFORCED:-$HOME/.agents/push-guard-enforced}"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/push-guard"
+example="${DOTFILES:-$HOME/dotfiles}/templates/push-approvals.local.example"
+lib=$(cd "${0%/*}" && pwd -P)
+# Without safe_git.sh every repo read fails, so each push and merge is denied as unreadable.
+if [ -r "$lib/safe_git.sh" ]; then
+  # shellcheck source=system/local-bin/safe_git.sh
+  . "$lib/safe_git.sh"
+else
+  safe_git() { return 1; }
+fi
+
+# push-guard --seed prints approvals lines for every repo and verb the warn log holds, for the owner to review.
+if [ "${1:-}" = --seed ]; then
+  jq -rs '(map(select(.verb | IN("push", "push-main", "merge-main"))) | group_by(.repo)[]
+      | select(.[0].repo != "") | "\(.[0].repo) \(map(.verb) | unique | join(" "))  # \(length) logged"),
+    (map(select(.verb | IN("push", "push-main", "merge-main") | not)) | group_by(.verb)[]
+      | "# not seeded: \(length) \(.[0].verb) entries, which no line can allow")' "$warn_log"
+  exit
+fi
+
+input=$(cat)
+if ! command -v jq >/dev/null 2>&1; then
+  case "$input" in *'"brew install jq"'*) exit 0 ;; esac
+  echo "push-guard: jq is not installed, so I cannot read this command for a push or merge and block every Bash call until it is. Run: brew install jq" >&2
+  exit 2
+fi
+ask_owner="Do not create or edit that file yourself; ask the owner."
+key=""
+verb=""
+
+# True once the approvals file has held the line `mode enforce`. The marker file keeps it true after that,
+# so a missing or unreadable approvals file never drops back to warning. An explicit `mode warn` line clears it.
+enforcing() {
+  if [ -r "$approvals" ] && grep -Eq '^[[:space:]]*mode[[:space:]]+enforce[[:space:]]*(#.*)?$' "$approvals"; then
+    mkdir -p "${marker%/*}" && : >"$marker"
+    return 0
+  fi
+  if [ -r "$approvals" ] && grep -Eq '^[[:space:]]*mode[[:space:]]+warn[[:space:]]*(#.*)?$' "$approvals"; then
+    rm -f "$marker"
+    return 1
+  fi
+  [ -e "$marker" ]
+}
+
+# Denies with reason $1 once enforcing, and exits 3 so no later check runs. Before that, logs what it would
+# deny and leaves only the current gate, so every would-deny in the command is logged and it is allowed.
+deny() {
+  if enforcing; then
+    jq -n --arg why "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+      permissionDecisionReason: $why}}'
+  else
+    mkdir -p "${warn_log%/*}"
+    printf '%s' "$input" | jq -c --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$key" --arg verb "${verb:-unknown}" \
+      --arg why "$1" '{ts: $ts, session: (.session_id // ""), repo: $repo, verb: $verb, cwd: (.cwd // ""),
+        command: (.tool_input.command // "" | gsub("://[^/@\\s]+@"; "://") | .[:400]), why: $why}' >> "$warn_log"
+    exit 0
+  fi
+  exit 3
+}
+
+# Runs one push or merge check in a subshell, so a warn-mode deny ends only that check.
+gate() {
+  ("$@")
+  [ $? -ne 3 ] || exit 3
+}
+
+# Prints the path $2 as seen from directory $1.
+# shellcheck disable=SC2088 # matches a literal ~ the command wrote
+resolve() {
+  case "$2" in
+    "~") printf '%s' "$HOME" ;;
+    "~/"*) printf '%s' "$HOME/${2#\~/}" ;;
+    /*) printf '%s' "$2" ;;
+    *) printf '%s' "$1/$2" ;;
+  esac
+}
+
+# Prints host/owner/name for a remote URL (https, ssh or scp form); any other path comes back as is.
+url_key() {
+  printf '%s\n' "$1" | sed -E -e 's#/$##' -e 's#\.git$##' \
+    -e 's#^[A-Za-z][A-Za-z0-9+.-]*://([^@/]*@)?([^/:]+)(:[0-9]+)?/#\2/#' \
+    -e 's#^([^@/:]+@)?([^/:]+):([^/].*)$#\2/\3#'
+}
+
+# Runs git in the repo that pushes: directory $dir, and git dir $gitdir when the command named one.
+g() {
+  if [ -n "$gitdir" ]; then safe_git -C "$dir" --git-dir="$gitdir" "$@"; else safe_git -C "$dir" "$@"; fi
+}
+
+# Sets $defs_file to the session shell's aliases and functions as JSON: from the newest Claude Code shell
+# snapshot, else from what an interactive zsh prints, compiled once per source and cached.
+# PUSH_GUARD_SHELL_DEFS names the source instead.
+load_defs() {
+  src=${PUSH_GUARD_SHELL_DEFS:-}
+  if [ -z "$src" ]; then
+    for f in "$HOME"/.claude/shell-snapshots/snapshot-*.sh; do
+      [ -f "$f" ] && { [ -z "$src" ] || [ "$f" -nt "$src" ]; } && src=$f
+    done
+  fi
+  if [ -z "$src" ]; then
+    src="$cache/zsh-defs.sh"
+    if [ ! -s "$src" ] || [ "$HOME/.zshrc" -nt "$src" ]; then
+      mkdir -p "$cache"
+      zsh -ic 'alias -L; functions' </dev/null >"$src.tmp" 2>/dev/null && mv "$src.tmp" "$src"
+    fi
+  fi
+  name=${src##*/}
+  defs_file="$cache/defs-${name%.sh}.json"
+  if [ ! -s "$defs_file" ] || [ "$src" -nt "$defs_file" ]; then
+    mkdir -p "$cache"
+    { [ -r "$src" ] && jq -Rrs -L "$lib" 'include "push_guard"; compile_defs' "$src" || printf '{}'; } >"$defs_file.$$" &&
+      mv "$defs_file.$$" "$defs_file"
+  fi
+}
+
+# Reads the approvals file into rules, one "pattern|verbs|via" line each, and denies on any bad line.
+load_rules() {
+  [ -r "$approvals" ] || deny "$1 blocked: there is no push approvals file at $approvals, so every push and merge is denied. The owner creates it from $example. $ask_owner"
+  rules=""
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%%#*}
+    set -f
+    # shellcheck disable=SC2086 # split the line into words
+    set -- $line
+    set +f
+    [ $# -gt 0 ] || continue
+    if [ "$1" = mode ]; then
+      case "$*" in "mode enforce" | "mode warn") continue ;; esac
+      deny "Push blocked: $approvals line $n has '$*', but the only modes are 'mode enforce' and 'mode warn'. $ask_owner"
+    fi
+    pat=$1
+    shift
+    verbs=""
+    via=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        push | push-main | merge-main) verbs="$verbs $1 " ;;
+        via) [ $# -ge 2 ] || deny "Push blocked: $approvals line $n has via with no script name. $ask_owner"; via=$2; shift ;;
+        *force*) deny "Push blocked: $approvals line $n lists '$1', but force-push can never be allowed, so the file is invalid and every push is denied. $ask_owner" ;;
+        *) deny "Push blocked: $approvals line $n has '$1', which is not push, push-main, merge-main or via <script>, so every push is denied. $ask_owner" ;;
+      esac
+      shift
+    done
+    rules="$rules$pat|$verbs|$via
+"
+  done < "$approvals"
+}
+
+# Prints "verbs|via" from the first rule whose pattern matches host/owner/name $1 or owner/name $2.
+# shellcheck disable=SC2254 # patterns in the approvals file are globs
+rule_for() {
+  printf '%s' "$rules" | while IFS='|' read -r pat verbs via; do
+    case "$1" in $pat) printf '%s|%s\n' "$verbs" "$via"; break ;; esac
+    case "$2" in $pat) printf '%s|%s\n' "$verbs" "$via"; break ;; esac
+  done
+}
+
+# Denies verb $2 ("push", "push-main" or "merge-main", described by $3) in repo key $1 unless allowed.
+require() {
+  key=$1
+  verb=$2
+  load_rules "$3"
+  found=$(rule_for "$1" "${1#*/}")
+  verbs=${found%|*}
+  via=${found##*|}
+  if [ -z "$found" ]; then
+    deny "$3 blocked: no line in $approvals lists $1, so agents may not push or merge there. $ask_owner"
+  elif [ -n "$via" ]; then
+    deny "$3 blocked: $approvals says agents in $1 push and merge only through $via. Run $via instead of a raw git push or gh pr merge."
+  fi
+  case "$verbs" in *" $2 "*) ;; *)
+    deny "$3 blocked: $approvals allows only '${verbs:-nothing}' in $1, not $2. $ask_owner" ;;
+  esac
+}
+
+# The host/owner/name the push goes to, from remote $remote of the repo at $dir.
+push_key() {
+  g rev-parse --git-dir >/dev/null 2>&1 || deny "Push blocked: $dir is not a git repo I can read, so I cannot tell which repo this push goes to. Use git -C <absolute repo path> push."
+  branch=$(g symbolic-ref --quiet --short HEAD 2>/dev/null)
+  if [ -z "$remote" ]; then
+    remote=$(g config "branch.$branch.pushRemote" || g config remote.pushDefault || g config "branch.$branch.remote" || echo origin)
+  fi
+  case "$remote" in
+    *:* | */*) url=$remote ;;
+    *) url=$(g remote get-url --push "$remote" 2>/dev/null) ;;
+  esac
+  [ -n "$url" ] || deny "Push blocked: $dir has no remote named $remote, so I cannot tell which repo this push goes to."
+  key=$(url_key "$url")
+}
+
+# shellcheck disable=SC2120 # its positional parameters are the targets it sets itself
+check_push() {
+  push_key
+  if [ "$force" = true ]; then
+    verb="force-push"
+    deny "Force-push blocked: --force, -f, --force-with-lease, --mirror, +refspec and aliases such as gpf rewrite published history, and $approvals can never allow them. Push a new commit instead, or ask the owner to run it themselves."
+  fi
+  [ "$dry" = true ] && return
+  eval "set -- $targets"
+  for target in "$@"; do
+    case "$target" in
+      HEAD) target=$branch ;;
+      @default)
+        upstream=$(g config "branch.$branch.merge")
+        target=${upstream#refs/heads/}
+        [ -n "$target" ] || target=$branch
+        ;;
+    esac
+    case "$target" in
+      main | master) require "$key" push-main "Push to $target" ;;
+      @unknown) require "$key" push-main "Push to a branch named by a variable, which could be main," ;;
+      *) require "$key" push "Push" ;;
+    esac
+  done
+}
+
+# Sets $key to the GitHub repo $1 names: host/owner/name, owner/name, or empty for the repo at $dir.
+repo_key() {
+  case "$1" in
+    */*/*) key=$1 ;;
+    */*)
+      host=${GH_HOST:-}
+      [ -n "$host" ] || host=$(url_key "$(g remote get-url origin 2>/dev/null)" | cut -d/ -f1)
+      key="${host:-github.com}/$1"
+      ;;
+    *)
+      name=$(g config --get-regexp '^remote\..*\.gh-resolved$' 2>/dev/null | sed -n 's/^remote\.\(.*\)\.gh-resolved base$/\1/p' | head -n 1)
+      url=$(g remote get-url "${name:-origin}" 2>/dev/null)
+      [ -n "$url" ] || deny "Push or merge blocked: $dir has no GitHub remote I can read, so I cannot tell which repo the API call targets. Pass --repo owner/name, or name the repo in the endpoint."
+      key=$(url_key "$url")
+      ;;
+  esac
+}
+
+check_merge() {
+  repo_key "$1"
+  require "$key" merge-main "Merge"
+}
+
+# Reads the command text $1 and runs the handler for each push, merge and directory change in it.
+analyze() {
+  depth=$((depth + 1))
+  [ "$depth" -le 5 ] || deny "Push check failed: aliases in this command expand more than 5 levels deep, so it is denied."
+  calls=$(printf '%s' "$1" | jq -Rrs -L "$lib" --slurpfile d "$defs_file" 'include "push_guard"; actions($d[0])') ||
+    deny "Push check failed: push-guard could not parse this command, so it is denied. Split it into simpler commands."
+  eval "$calls"
+  depth=$((depth - 1))
+}
+
+on_cd() {
+  [ "$1" = pushd ] && stack="$here
+$stack"
+  [ "$2" = "-" ] || here=$(resolve "$here" "$2")
+}
+
+on_popd() {
+  [ -n "$stack" ] || return 0
+  here=${stack%%
+*}
+  stack=${stack#*
+}
+}
+
+on_gitdir() {
+  envdir=$1
+  [ -z "$1" ] || envdir=$(resolve "$here" "$1")
+}
+
+# Sets $dir and $gitdir from the shell-quoted -C list $1 and the git dir $2 ("@" for none).
+locate() {
+  dir=$here
+  eval "set -- $1 \"\$2\""
+  while [ $# -gt 1 ]; do dir=$(resolve "$dir" "$1"); shift; done
+  gitdir=$envdir
+  [ "$1" = "@" ] || gitdir=$(resolve "$dir" "$1")
+}
+
+# on_push <force> <dry> <remote> <git -C dirs, shell-quoted> <git dir or @> <targets, shell-quoted>
+on_push() {
+  force=$1
+  dry=$2
+  remote=$3
+  targets=$6
+  locate "$4" "$5"
+  check_push
+}
+
+on_merge() {
+  verb=merge-main
+  dir=$here
+  gitdir=$envdir
+  check_merge "$1"
+}
+
+# on_api_push <repo> <force: true, false or @input> <ref> <--input file>: a gh api call that moves a branch,
+# through git/refs or by committing a file through contents/.
+on_api_push() {
+  dir=$here
+  gitdir=$envdir
+  verb=push
+  repo_key "$1"
+  force=$2
+  if [ "$force" = @input ]; then
+    body=$(resolve "$here" "$4")
+    if [ "$4" = - ] || ! [ -r "$body" ]; then
+      verb=computed
+      deny "Push check failed: gh api reads its body from $4, which I cannot read, so I cannot tell whether it force-pushes. Pass the fields with -f instead."
+    fi
+    force=false
+    jq -e '.force == true' "$body" >/dev/null 2>&1 && force=true
+  fi
+  if [ "$force" = true ]; then
+    verb="force-push"
+    deny "Force-push blocked: gh api with force on git/refs rewrites published history, and $approvals can never allow it. Push a new commit instead, or ask the owner to run it themselves."
+  fi
+  target=${3#refs/}
+  target=${target#heads/}
+  case "$target" in
+    main | master) require "$key" push-main "Push to $target through gh api" ;;
+    @default | @unknown) require "$key" push-main "Push through gh api to the default branch, which could be main," ;;
+    *) require "$key" push "Push through gh api" ;;
+  esac
+}
+
+on_graphql_merge() {
+  verb=merge-main
+  deny "Merge blocked: a GraphQL merge mutation (mergePullRequest, enablePullRequestAutoMerge, mergeBranch) names no repo I can check against $approvals. Use gh pr merge --repo owner/name instead."
+}
+
+on_graphql_push() {
+  verb="push-main"
+  deny "Push blocked: a GraphQL mutation that moves a branch (createCommitOnBranch, updateRef, updateRefs, createRef, deleteRef) names no repo or branch I can check against $approvals. Use git push instead."
+}
+
+# Gates a GraphQL call whose query sits in files: denied when any of them holds a merge or push mutation.
+on_graphql_files() {
+  for f in "$@"; do
+    case "$f" in -) ;; *) f=$(resolve "$here" "$f") ;; esac
+    if [ "$f" = - ] || ! [ -r "$f" ]; then
+      verb=merge-main
+      deny "Merge check failed: gh api graphql reads its query from $f, which I cannot read, so it may hold a merge or push. Put the query in -f query=... instead."
+    fi
+    grep -Eq 'createCommitOnBranch|updateRefs?|createRef|deleteRef' "$f" && on_graphql_push
+    grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch' "$f" && on_graphql_merge
+  done
+  return 0
+}
+
+on_computed() {
+  verb=computed
+  deny "Push blocked: '$1' runs a command whose name or arguments are built at run time, and this command mentions push or merge, so I cannot tell what it pushes or merges. Write the git or gh command out literally."
+}
+
+on_alias_override() {
+  verb=computed
+  deny "Push blocked: this command defines a git alias inline (git -c alias.*, --config-env alias.* or GIT_CONFIG_* alias keys), which could hide a push. Write the git command out literally."
+}
+
+# Expands git alias $3 (with -C list $1, git dir $2 and the rest as arguments) unless git has a command by that name.
+on_git_alias() {
+  locate "$1" "$2"
+  name=$3
+  shift 3
+  expansion=$(g config --get "alias.$name" 2>/dev/null) || return 0
+  safe_git --list-cmds=builtins,main,others 2>/dev/null | grep -qxF "$name" && return 0
+  rest=$(jq -rn --args '$ARGS.positional | map(@sh) | join(" ")' "$@")
+  saved=$here
+  here=$dir
+  case "$expansion" in
+    "!"*) analyze "${expansion#!} $rest" ;;
+    *) analyze "git $expansion $rest" ;;
+  esac
+  here=$saved
+}
+
+# Expands gh alias $1 with the rest as its arguments.
+on_gh_alias() {
+  name=$1
+  shift
+  expansion=$(gh alias list 2>/dev/null | sed -n "s/^$name: //p" | head -n 1)
+  [ -n "$expansion" ] || return 0
+  rest=$(jq -rn --args '$ARGS.positional | map(@sh) | join(" ")' "$@")
+  case "$expansion" in
+    "!"*) analyze "${expansion#!} $rest" ;;
+    *) analyze "gh $expansion $rest" ;;
+  esac
+}
+
+load_defs
+stack=""
+envdir=""
+depth=1
+# The first line sets $here from the hook's cwd; the rest are the command's handler calls.
+# Everything runs in a subshell that a deny leaves with exit 3; the hook itself always exits 0.
+(
+  calls=$(printf '%s' "$input" | jq -r -L "$lib" --slurpfile d "$defs_file" \
+    'include "push_guard"; @sh "here=\(.cwd // "")", (.tool_input.command // "" | actions($d[0]))') ||
+    deny "Push check failed: push-guard could not parse this command, so it is denied. Split it into simpler commands."
+  eval "$calls"
+)
+exit 0

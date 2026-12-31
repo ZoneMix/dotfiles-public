@@ -1,0 +1,4 @@
+@theme {
+  --color-accent: var(--accent);
+  --text-body: 1rem;
+}

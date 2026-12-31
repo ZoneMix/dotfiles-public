@@ -1,0 +1,6 @@
+{
+  "$counted": ["spacing.scale"],
+  "baseline/first/off-scale.html": {
+    "spacing.scale": 2
+  }
+}

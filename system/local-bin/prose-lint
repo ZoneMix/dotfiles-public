@@ -1,0 +1,1209 @@
+#!/usr/bin/env python3
+"""prose-lint: catch slop in what agents write for the owner.
+
+Usage:
+  prose-lint [--profile P] [--fragment] [--lines 3-9,12] [--warn-only] FILE...
+  prose-lint --profile P [--name PATH] [--warn-only] < text
+  prose-lint --commit-msg FILE [--warn-only]
+  prose-lint hook claude-post-tool | claude-stop | claude-prompt   (Claude Code hook JSON on stdin)
+  prose-lint install-commit-msg                            (adds a warn-only hook to this repo)
+
+Profiles: note, log, github, github-body, plaintext, commit-msg, agents, reply. With no --profile, a path picks one.
+Prints one line per problem, path:line: rule: message. Exit 1 when any rule fails, 0 when
+there are only warnings or --warn-only is set, 2 on a usage error.
+
+The code-span masking, the padding and nominalization patterns and the sentence count
+follow the ASD-STE100 skill's lint script (MIT, github.com/danyuchn/asd-ste100-skill, notice in
+docs/third-party.md).
+"""
+from __future__ import annotations
+
+import bisect
+import datetime
+import itertools
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+from dataclasses import dataclass, replace
+
+HOME = os.path.expanduser("~")
+VAULT = os.path.realpath(os.environ.get("PROSE_LINT_VAULT", HOME + "/notes"))
+REPOS = os.path.realpath(os.environ.get("PROSE_LINT_REPOS", HOME + "/code"))
+# Block a failing reply until it is clean, at most this many times.
+# No full resend: a block asks only for the corrected lines (REPLY_CLASS).
+STOP_SEND_BACKS = 3
+LOG_WARN_WORDS, LOG_FAIL_WORDS = 70, 100
+REPLY_WORDS = 200
+SENTENCE_WORDS, PARAGRAPH_SENTENCES = 25, 4
+AGENTS_MAX_LINES, AGENTS_STALE_DAYS = 200, 90
+MASK = "\ue000"  # stands in for code, links and paths; never counts as a word
+
+# ---- the rules: id -> (severity, message naming the fix) ----
+RULES = {
+    "dash": ("fail", "replace the dash with a comma, 2 sentences or 'to' for a range, and a colon only before a list"),
+    "middot": ("fail", "replace the middot with a comma or 2 sentences"),
+    "semicolon": ("fail", "split the sentence into 2, or join the halves with a comma and 'and' or 'but'"),
+    "emoji": ("fail", "delete the emoji and say the status in words"),
+    "image-placeholder": ("fail", "delete the pasted '[Image #' placeholder, or link the real image"),
+    "bold-label": ("fail", "drop the bold label and colon, and start the bullet with a plain sentence"),
+    "padding": ("fail", None),  # the message comes from PADDING
+    "nominalization": ("warn", "use the verb itself (analyze, not perform an analysis)"),
+    "slop": ("warn", None),  # the message comes from SLOP
+    "long-sentence": ("warn", "split this sentence, which runs over %d words" % SENTENCE_WORDS),
+    "long-paragraph": ("warn", "split this paragraph, which runs over %d sentences" % PARAGRAPH_SENTENCES),
+    "callout-first": ("fail", "open with a plain paragraph and move the callout below it, or into frontmatter if it is a marker"),
+    "callout-stack": ("fail", "keep one callout here by merging them or turning the second into plain text"),
+    "callout-copy": ("fail", "put text to copy as plain text under its own heading, with nothing else in that section, never in a callout or code block"),
+    "log-length": (None, None),  # severity and message depend on the word count
+    "frontmatter": ("fail", "add frontmatter with an 'updated: YYYY-MM-DD' line"),
+    "size": ("fail", "cut this file under %d lines: delete what repeats or is stale, move detail to a linked note" % AGENTS_MAX_LINES),
+    "stale": ("warn", "review this file: fix or delete what is stale, then bump 'updated' (or set 'expires')"),
+    "reply-length": ("fail", None),  # the message gives the word count
+    "relative-path": ("fail", None),  # the message quotes the path
+    "personal-path": ("fail", None),  # the message quotes the path
+    "identifier": ("fail", None),  # the message names the kind
+    "secret": ("fail", None),  # the message names the shape
+    "ledger-id": ("fail", None),  # the message quotes the ID
+    "number-word": ("fail", None),  # the message names each number word and its digits
+}
+PROSE = ("dash", "middot", "semicolon", "emoji", "image-placeholder", "bold-label", "padding",
+         "nominalization", "slop", "long-sentence", "long-paragraph", "number-word")
+NOTE_DOC = ("callout-first", "callout-stack", "callout-copy")
+PLAINTEXT = ("personal-path", "identifier", "secret")
+PROFILES = {
+    "note": PROSE + NOTE_DOC + ("secret",),
+    "log": PROSE + NOTE_DOC + ("log-length",) + ("secret",),
+    "github": PROSE,
+    "github-body": PROSE + PLAINTEXT,
+    "plaintext": PLAINTEXT,
+    "commit-msg": PLAINTEXT + ("ledger-id",),
+    "agents": PROSE + ("frontmatter", "size", "stale", "secret"),
+    "reply": PROSE + ("reply-length", "relative-path"),
+}
+# A vault line names where a secret lives ("Password: in Bitwarden, entry Example Service") and holds session ids, so in these
+# profiles the secret rule counts token shapes only, never a value read by its key.
+VAULT_PROFILES = ("note", "log", "agents")
+# What the Stop hook does with a reply finding. A deferred finding never
+# blocks: a rewrite gives the reader nothing new, so the next prompt in the session tells the model once. A
+# correct-in-place finding leaves the reader without something they need, so the hook blocks and
+# asks for the corrected lines alone.
+DEFERRED, IN_PLACE = "deferred", "correct in place"
+REPLY_CLASS = {
+    **{rule: DEFERRED for rule in PROSE + ("reply-length",)},
+    "relative-path": IN_PLACE,
+}
+
+PADDING = [
+    (r"\bI hope this helps\b", "delete it"),
+    (r"\bfeel free\b", "delete it, or say what the reader can do"),
+    (r"\blet me know if\b", "delete it, or ask the one question you need answered"),
+    (r"\bhappy to help\b", "delete it"),
+    (r"\breach(?:es|ed|ing)? out\b", "write 'contact', 'ask' or 'email'"),
+    (r"\bcircl(?:e|es|ed|ing) back\b", "write 'return to' or give the date"),
+    (r"\btouch(?:es|ed|ing)? base\b", "write 'talk' or 'meet'"),
+    (r"\b(?:dive|dives|dived|dove|diving) into\b", "write 'read', 'study' or 'look at'"),
+    (r"\bdeep[- ]dive\b", "write 'study' or 'review'"),
+    (r"\bkick(?:s|ed|ing)? off\b", "write 'start'"),
+    (r"\bleverag(?:e|es|ed|ing)\b", "write 'use'"),
+    (r"\bseamless(?:ly)?\b", "delete it, or give the measurement"),
+    (r"\brobust(?:ly|ness)?\b", "delete it, or say what it withstands"),
+    (r"\bin order to\b", "write 'to'"),
+    (r"\bit is important to note\b", "delete it and state the point"),
+    (r"\bas an AI(?: language model)?(?=\s*(?:,|\.|$))", "delete it"),
+]
+PADDING = [(re.compile(p, re.I), fix) for p, fix in PADDING]
+# Generated-text tells from pstack's unslop and teach skills. The number is unslop's rule id.
+SLOP = [
+    (r"\b(?:additionally|crucial(?:ly)?|delv(?:e|es|ed|ing)|pivotal|showcas(?:e|es|ed|ing)|"
+     r"testament|vibrant|foster(?:s|ed|ing)?)\b", "write the plain word or the fact (unslop 7)"),
+    (r"\bunderscor(?:es|ed|ing) (?:the|that|how|its|our|a|an)\b", "say what it shows (unslop 7)"),
+    (r"\b(?:serves|served|serving|stands|stood) as\b|\bboasts\b", "write 'is' or 'has' (unslop 8)"),
+    (r"\bnot (?:just|only|merely) [^.,]{1,60},? but\b", "state the point once (unslop 9)"),
+    (r",\s+(?:highlighting|ensuring|underscoring|showcasing|reflecting|emphasizing|demonstrating)\b",
+     "end the sentence, or give the fact as its own sentence (unslop 3)"),
+    (r"\s(?:->|→|=>)\s", "spell the step out in words (unslop 33)"),
+    (r"\b(?:the key (?:insight|takeaway|point)|at its core|tl;?dr|the (?:one )?thing to (?:walk away with|hold onto))\b",
+     "delete the framing label and say the point (teach)"),
+    (r"\b(?:may|might|could) (?:possibly|potentially|perhaps)\b|\bpotentially (?:may|might|could)\b",
+     "keep one hedge per claim (unslop 24)"),
+]
+SLOP = [(re.compile(p, re.I), fix) for p, fix in SLOP]
+QUOTED = re.compile(r'"[^"]*"|“[^”]*”')
+COPY_STEP = re.compile(r"(?:^|[.:!?]\s+|\b(?:then|and)\s+)(?:copy|paste)\b|(?<!never )(?<!not )\b(?:copy|paste)\s+"
+                       r"(?:this|the|it|that|these|below|into|from|in)\b|\bcopy[- ](?:and[- ])?paste\b", re.I)
+NOMINAL = re.compile(r"\b(?:perform(?:s|ed|ing)?|conduct(?:s|ed|ing)?|carr(?:y|ies|ied|ying) out)\s+"
+                     r"(?:a|an|the)\s+\w+(?:tion|sion|ment|ance|ence|ysis)\b", re.I)
+EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u26FF\u2700-\u275F\u2763-\u2767\u2B50\u2B55\u231A\u231B\u23E9-\u23F3\u23F8-\u23FA]")
+SPACED_DASH = re.compile(r"(?<=\S) {1,2}--? {1,2}(?=\S)")
+SEMICOLON = re.compile(r";(?=\s|$)")
+BOLD_LABEL = re.compile(r"^(\*\*|__)([^*_]+?)\1\s*:|^(\*\*|__)([^*_]+?):\1")
+STATE_CALLOUT = re.compile(r"^\s*>\s*\[!(?:danger|warning|question|note)\][+-]?\s*(?:FINDING|UNVERIFIED|ARCHIVED)\s*\|")
+
+# ---- the document model ----
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+QUOTE = re.compile(r"^\s{0,3}>")
+CALLOUT_HEAD = re.compile(r"^\s{0,3}>\s*\[![\w-]+\][+-]?")
+HEADING = re.compile(r"^\s{0,3}(#{1,6})\s")
+HR = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
+ITEM = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])(\s+|$)")
+TASK = re.compile(r"^\s*[-*+]\s+\[[ xX/>-]\]\s")
+TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+HTML = re.compile(r"^\s*<(?:/?[A-Za-z][\w-]*[\s/>]|!--)")
+
+
+@dataclass(frozen=True)
+class Line:
+    no: int       # 1-based line number in the input
+    kind: str     # front, code, blank, heading, hr, callout, quote, table, item, task, para, html
+    prose: str    # the text the prose rules read: markers stripped, code and links masked
+    block: int    # index into Doc.blocks
+    raw: str
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: str
+    lines: tuple  # of Line
+    h1: bool = False
+
+
+@dataclass(frozen=True)
+class Doc:
+    lines: tuple
+    blocks: tuple
+    whole: bool    # False for a fragment: document-level rules are skipped
+    state: bool    # holds a finding note's state callout
+    front: dict
+
+
+@dataclass(frozen=True)
+class Problem:
+    start: int
+    end: int
+    rule: str
+    severity: str
+    message: str
+
+
+def alias(m) -> str:
+    """A wikilink alias reads as prose, unless it only restates the linked note's title."""
+    squash = lambda s: re.sub(r"[\W_]+", "", s).lower()
+    return MASK if squash(m.group(1).split("/")[-1]) == squash(m.group(2)) else m.group(2)
+
+
+def mask(text: str) -> str:
+    """Hide what is not prose: code spans, links, URLs, paths, flags, entities, HTML comments."""
+    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", MASK, text)
+    text = re.sub(r"<!--.*?-->", MASK, text)
+    text = re.sub(r"\[\[([^\]|]*)\|([^\]]*)\]\]", alias, text)
+    text = re.sub(r"\[\[[^\]]*\]\]", MASK, text)
+    text = re.sub(r"\]\([^)\s]*(?:\s+\"[^\"]*\")?\)", "]", text)
+    text = re.sub(r"<[a-z][\w+.-]*:[^>\s]*>|\b[a-z][\w+.-]*://\S+", MASK, text, flags=re.I)
+    text = re.sub(r"(?<![\w/])[~.]{0,2}/?[\w.@+%-]+(?:/[\w.@+%~-]*)+", MASK, text)
+    text = re.sub(r"(?<!\S)--?[A-Za-z][\w-]*", MASK, text)
+    return re.sub(r"&(?:[A-Za-z][A-Za-z0-9]{1,31}|#\d{1,7}|#x[0-9A-Fa-f]{1,6});", MASK, text)
+
+
+def strip_quote(raw: str) -> str:
+    return re.sub(r"^\s{0,3}(?:>\s?)+", "", raw)
+
+
+def classify(raw: str, prev: str, state: dict) -> str:
+    """The kind of one line, where prev is the kind of the line before it."""
+    if not raw.strip():
+        return "blank"
+    if QUOTE.match(raw):
+        if prev in ("callout", "quote"):
+            return prev
+        return "callout" if CALLOUT_HEAD.match(raw) else "quote"
+    if HEADING.match(raw):
+        return "heading"
+    if HR.match(raw) and prev != "para":
+        return "hr"
+    if TASK.match(raw):
+        return "task"
+    if ITEM.match(raw) and not HR.match(raw):
+        return "item"
+    if raw.lstrip().startswith("|") or (prev == "table" and "|" in raw):
+        return "table"
+    if HTML.match(raw):
+        return "html"
+    if re.match(r"^( {4}|\t)", raw) and prev in ("blank", "code-indent", "start") and not state["in_list"]:
+        return "code-indent"
+    if prev in ("item", "task", "para", "cont"):
+        return "cont"
+    return "para"
+
+
+def prose_of(raw: str, kind: str) -> str:
+    if kind in ("blank", "code", "code-indent", "front", "hr", "html", "quote"):
+        return ""
+    text = raw
+    if kind == "callout":
+        text = re.sub(r"^\[![\w-]+\][+-]?", "", strip_quote(raw).strip())
+    elif kind == "heading":
+        text = HEADING.sub("", raw)
+    elif kind == "task":
+        text = re.sub(r"^\s*[-*+]\s+\[[ xX/>-]\]\s", "", raw)
+    elif kind == "item":
+        text = ITEM.sub("", raw, count=1)
+    elif kind == "table":
+        cells = ["" if c.strip() == "-" else c for c in raw.split("|")]  # a lone '-' marks an empty cell
+        text = "" if TABLE_SEP.match(raw) else " , ".join(cells)
+    return mask(text)
+
+
+def frontmatter_end(lines: list) -> int:
+    """Index of the closing '---' of frontmatter that opens the text, or -1."""
+    if not lines or lines[0].strip() != "---":
+        return -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            return i
+    return -1
+
+
+def parse(text: str, whole: bool) -> Doc:
+    raws = text.split("\n")
+    fm_end = frontmatter_end(raws) if whole else -1
+    front = dict(re.findall(r"^([A-Za-z_]+):\s*(.*?)\s*$", "\n".join(raws[1:fm_end]), re.M)) if fm_end > 0 else {}
+    lines, blocks, cur = [], [], []
+    state = {"in_list": False}
+    fence, prev = None, "start"
+
+    def close():
+        if cur:
+            k = cur[0].kind
+            blocks.append(Block(k, tuple(cur), k == "heading" and cur[0].raw.lstrip().startswith("# ")))
+            cur.clear()
+
+    for i, raw in enumerate(raws):
+        body = strip_quote(raw) if QUOTE.match(raw) else raw
+        opener = FENCE.match(body)
+        if i <= fm_end:
+            kind = "front"
+        elif fence == "<%":  # an Obsidian Templater block is code
+            kind = "code"
+            if "%>" in raw:
+                fence = None
+        elif fence:
+            kind = "code"
+            if opener and opener.group(1)[0] == fence[0] and len(opener.group(1)) >= len(fence) and not body.strip().strip(fence[0]):
+                fence = None
+        elif opener:
+            kind, fence = "code", opener.group(1)
+        elif raw.lstrip().startswith("<%"):
+            kind, fence = "code", (None if "%>" in raw else "<%")
+        else:
+            kind = classify(raw, prev, state)
+        if kind in ("item", "task"):
+            state["in_list"] = True
+        elif kind in ("heading", "para", "hr", "table") or (kind == "blank" and prev == "blank"):
+            state["in_list"] = False
+        new_block = kind not in ("cont", "callout", "quote", "table", "front", "code") or kind != prev
+        if kind == "code" and QUOTE.match(raw) and prev in ("callout", "quote"):
+            kind = prev  # a fence inside a callout stays part of the callout block
+            new_block = False
+        if new_block or kind == "blank":
+            close()
+        line = Line(i + 1, kind, "" if kind == "code" or (fence and QUOTE.match(raw)) else prose_of(raw, kind), len(blocks), raw)
+        if kind != "blank":
+            cur.append(line)
+        lines.append(line)
+        prev = "code" if kind == "code" else kind
+    close()
+    state_callout = any(STATE_CALLOUT.match(r) for r in raws)
+    return Doc(tuple(lines), tuple(blocks), whole, state_callout, front)
+
+
+# ---- rules over lines ----
+def at(line: Line, rule: str, message: str | None = None, severity: str | None = None) -> Problem:
+    sev, msg = RULES[rule]
+    return Problem(line.no, line.no, rule, severity or sev, message or msg)
+
+
+def rule_chars(doc: Doc, rules: set):
+    for line in doc.lines:
+        p = line.prose
+        if not p:
+            continue
+        h1_title = doc.state and line.kind == "heading" and line.raw.startswith("# ")
+        dashed = p
+        if "dash" in rules and not h1_title and ("—" in dashed or "–" in dashed or SPACED_DASH.search(dashed)):
+            yield at(line, "dash")
+        in_task = line.kind == "task" or doc.blocks[line.block].kind == "task"
+        if "middot" in rules and "·" in p and not in_task:
+            yield at(line, "middot")
+        if "semicolon" in rules and SEMICOLON.search(p):
+            yield at(line, "semicolon")
+        if "emoji" in rules and EMOJI.search(p):
+            yield at(line, "emoji")
+        if "image-placeholder" in rules and "[Image #" in line.raw and line.kind not in ("code", "front"):
+            yield at(line, "image-placeholder")
+        used = QUOTED.sub(MASK, p)  # a phrase in quotes is mentioned, not used
+        if "padding" in rules:
+            for pattern, fix in PADDING:
+                m = pattern.search(used)
+                if m:
+                    yield at(line, "padding", "'%s' is padding: %s" % (m.group(0), fix))
+        if "slop" in rules:
+            for pattern, fix in SLOP:
+                m = pattern.search(used)
+                if m:
+                    yield at(line, "slop", "'%s' reads as generated: %s" % (m.group(0).strip(), fix))
+        if "nominalization" in rules:
+            m = NOMINAL.search(used)
+            if m:
+                yield at(line, "nominalization", "'%s': %s" % (m.group(0), RULES["nominalization"][1]))
+
+
+def rule_bold_label(doc: Doc, rules: set):
+    if "bold-label" not in rules:
+        return
+    for line in doc.lines:
+        if line.kind in ("item", "task"):
+            m = BOLD_LABEL.match(line.prose.strip())
+            label = m and (m.group(2) or m.group(4))
+            if label and not re.search(r"\d", label):
+                yield at(line, "bold-label")
+
+
+# ---- number words: a count is written in digits ----
+NUMBERS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                      "fourteen fifteen sixteen seventeen eighteen nineteen".split()) if n}
+NUMBERS.update({w: n * 10 for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)})
+NUMBERS.update({"hundred": 100, "thousand": 1000})
+_NUM = "|".join(sorted(NUMBERS, key=len, reverse=True))
+NUMBER_RUN = re.compile(r"(?<![\w'’.-])(?:(?P<couple>a\s+couple\s+of)|(?P<dozen>a\s+dozen)|"
+                        r"(?P<run>(?:%s)(?:(?:\s+|-)(?:%s))*))(?![\w'’])(?!-\w)(?!\.\w)" % (_NUM, _NUM), re.I | re.A)
+SINGLE_QUOTED = re.compile(r"(?<![\w'’])['‘][^'‘’\n]+['’](?!\w)")
+FRACTIONS = {"half", "halves", "third", "thirds", "quarter", "quarters", "fifth", "fifths", "tenth", "tenths"}
+LABELS = {"day", "week", "phase", "step", "round", "wave", "part", "tier", "stage"}
+DETERMINERS = {"a", "an", "the", "this", "that", "which", "each", "every", "any", "another", "no", "my", "your",
+               "our", "their", "his", "her", "its", "one", "same"}
+NOT_COUNTED = {"of", "more", "another", "or", "nor", "and", "but", "to", "by", "at", "in", "on", "for", "with",
+               "from", "as", "than", "that", "which", "who", "whom", "whose", "where", "when", "while", "if", "so",
+               "is", "was", "are", "were", "be", "been", "can", "could", "should", "would", "will", "shall", "may",
+               "might", "must", "has", "had", "have", "does", "did", "do", "i", "you", "we", "they", "he", "she",
+               "it", "me", "us", "them", "here", "there", "then", "now", "too", "also", "else", "way", "left",
+               "today", "yesterday", "tomorrow", "tonight"}
+BEFORE_PRONOUN_ONE = {"only", "new", "old", "other", "right", "wrong", "last", "next", "first", "latest", "same",
+                      "bad", "good"}
+ONE_IDIOMS = {("at", "point"), ("at", "time"), ("at", "stage"), ("on", "hand")}
+CLOCK = {"am", "pm", "o"}
+SINGULAR_VERB = re.compile(r"(?<!s|u|i|a|y)s$")  # 'one goes': a count takes a singular noun, never one in -s
+CONTRAST = re.compile(r"\b(?:another|the other)\b", re.I)
+DISTRIBUTIVE = re.compile(r"(?:\s+[A-Za-z]+){0,2}\s+per\b", re.I)
+REPORT_NOUNS = {"finding", "bug", "ticket", "record", "raise", "lead", "host", "tenant", "account", "issue",
+                "defect", "critical", "high", "medium", "low", "test", "retest", "fix", "failure",
+                "item", "draft", "filing", "endpoint", "user", "client", "token", "secret", "credential", "cve",
+                "hour", "day", "week", "minute", "month", "lane", "request", "result", "update", "message"}
+COUNT_DIGITS = re.compile(r"(?<![\w.:/#-])(?:\d{1,3}(?:,\d{3})+|\d{1,4}(?:\.\d+)?)(?![\w:/-]|[.,]\d)")
+SENTENCE_OPEN = re.compile(r"(?:^|[.!?:(]\s*|[.!?:(][\"'”’)\]*_]*\s+)$")
+NUMBER_SCOPE = ("Write every count in digits: two to nineteen, the tens, hundred, thousand, "
+                "a dozen, a couple of, and 'one' before a finding, ticket, record, severity or other reporting noun "
+                "or in a sentence with other counts. Ordinals, quotes, code, proper names, times, hyphenated words "
+                "such as one-off, fractions such as two thirds, and 'one' as a pronoun, as 'a single' or in idioms "
+                "such as no one, one of them, one more or at one point stay as they are")
+
+
+def number_value(run: str) -> int:
+    total, part = 0, 0
+    for w in re.split(r"[\s-]+", run.lower()):
+        n = NUMBERS[w]
+        if n == 1000:
+            total, part = total + (part or 1) * 1000, 0
+        elif n == 100:
+            part = (part or 1) * 100
+        else:
+            part += n
+    return total + part
+
+
+LETTERS = re.compile(r"[A-Za-z]+")
+SENTENCE_END = re.compile(r"[.!?;]\s+")
+NEXT_WORD = re.compile(r"\s+([A-Za-z]+)")
+NEXT_WORDS = re.compile(r"\s+([A-Za-z]+)(?:\s+([A-Za-z]+))?")
+DIGIT_BEFORE = re.compile(r"\d\s*$")
+POSSESSIVE_BEFORE = re.compile(r"['’]s\s*$")
+CLOSERS = "\"'”’)]*_"
+
+
+class LineIndex:
+    """One masked line's words, sentence ends and contrast words, found once, so each number word looks up its
+    neighbours by position instead of rescanning the text before it."""
+
+    def __init__(self, text: str):
+        words = list(LETTERS.finditer(text))
+        self.text, self.word_ends, self.words = text, [w.end() for w in words], [w.group(0) for w in words]
+        self.ends = [e.end() for e in SENTENCE_END.finditer(text)]
+        self.ink = len(text) - len(text.lstrip())
+        self.last_contrast = max((c.start() for c in CONTRAST.finditer(text)), default=-1)
+
+    def prev(self, at: int) -> list:
+        """The last 2 words that end by position at, in lower case."""
+        i = bisect.bisect_right(self.word_ends, at)
+        return [w.lower() for w in self.words[max(i - 2, 0):i]]
+
+    def ends_with(self, rx: re.Pattern, at: int, tail: str) -> bool:
+        """Whether rx, anchored at its end, matches the text before at, read back over the characters in tail and
+        whitespace and 2 characters more."""
+        start = at
+        while start and (self.text[start - 1].isspace() or self.text[start - 1] in tail):
+            start -= 1
+        return bool(rx.search(self.text, max(start - 2, 0), at))
+
+    def sentence_span(self, at: int) -> tuple:
+        """The start and end of the sentence that holds position at."""
+        i = bisect.bisect_right(self.ends, at)
+        return self.ends[i - 1] if i else 0, self.ends[i] if i < len(self.ends) else len(self.text)
+
+
+def counted(m, index: LineIndex) -> bool | None:
+    """Whether a number word or run stands for a count here, from the words around it, or None for a bare 'one',
+    which one_counted() decides once the sentence's other counts are known."""
+    run, prev = m.group(0), index.prev(m.start())
+    ahead = NEXT_WORD.match(index.text, m.end())
+    nxt = ahead.group(1).lower() if ahead else ""
+    if m.group("couple"):
+        return bool(nxt)
+    clock = nxt in CLOCK or (prev[-1:] == ["at"] and (not nxt or nxt in NOT_COUNTED - {"of"}))
+    if index.ends_with(DIGIT_BEFORE, m.start(), "") or nxt in FRACTIONS or clock:
+        return False
+    opens = index.ends_with(SENTENCE_OPEN, m.start(), CLOSERS) or m.start() <= index.ink
+    if run[0].isupper() and not opens and not (prev and prev[-1] in LABELS):
+        return False
+    return None if run.lower() == "one" else True
+
+
+def one_counted(m, index: LineIndex, other_counts: bool) -> bool:
+    """'one' is a count before a reporting noun (one finding, one new ticket), or before any noun in a sentence that
+    holds other counts (one raise, 2 fixed). Alone, 'one' before a noun means 'a single' (one inbox, one name)."""
+    prev, ahead = index.prev(m.start()), NEXT_WORDS.match(index.text, m.end())
+    first, second = (ahead.group(1), ahead.group(2) or "") if ahead else ("", "")
+    nxt, last = first.lower(), prev[-1] if prev else ""
+    verb = SINGULAR_VERB.search(nxt) and not first.isupper()
+    if not nxt or nxt in NOT_COUNTED or nxt in DETERMINERS or verb or (last, nxt) in ONE_IDIOMS:
+        return False
+    pronoun = (last in DETERMINERS or last in ("in", "into", "as") or index.ends_with(POSSESSIVE_BEFORE, m.start(), "")
+               or (len(prev) == 2 and prev[0] in DETERMINERS and last in BEFORE_PRONOUN_ONE))
+    if pronoun or index.last_contrast >= m.end() or DISTRIBUTIVE.match(index.text, m.end()):
+        return False
+    return other_counts or nxt in REPORT_NOUNS or second.lower() in REPORT_NOUNS
+
+
+def sentence_counts(text: str, span: tuple, counts: list) -> bool:
+    """Whether the sentence at span holds a count in digits, or a number word that counted() found a count."""
+    start, end = span
+    i = bisect.bisect_left(counts, start)
+    return bool(COUNT_DIGITS.search(text, start, end)) or (i < len(counts) and counts[i] < end)
+
+
+def unquoted(text: str, open_quote: bool) -> tuple:
+    """The line with quoted words masked, and whether a double quote is still open at its end. A quote may open
+    on one line of a wrapped paragraph and close on the next."""
+    if open_quote:
+        close = re.search(r"[\"”]", text)
+        if not close:
+            return MASK, True
+        text = MASK + text[close.end():]
+    text = QUOTED.sub(MASK, text)
+    opened = re.search(r"[\"“]", text)
+    if opened:
+        return SINGLE_QUOTED.sub(MASK, text[:opened.start()]) + MASK, True
+    return SINGLE_QUOTED.sub(MASK, text), False
+
+
+def rule_number_word(doc: Doc, rules: set):
+    if "number-word" not in rules:
+        return
+    open_quote, block = False, None
+    for line in doc.lines:
+        if line.block != block or not line.prose:
+            open_quote, block = False, line.block
+        text, open_quote = unquoted(line.prose, open_quote) if line.prose else ("", False)
+        if not text.strip(MASK + " "):
+            continue
+        index = LineIndex(text)
+        found = [(m, counted(m, index)) for m in NUMBER_RUN.finditer(text)]
+        counts = [m.start() for m, c in found if c]
+        has_counts = {}
+        hits = []
+        for m, c in found:
+            if c is None:
+                span = index.sentence_span(m.start())
+                if span not in has_counts:
+                    has_counts[span] = sentence_counts(text, span, counts)
+                c = one_counted(m, index, has_counts[span])
+            if c:
+                value = 2 if m.group("couple") else 12 if m.group("dozen") else number_value(m.group("run"))
+                hits.append("'%s': write %d" % (re.sub(r"\s+", " ", m.group(0)), value))
+        if hits:
+            yield at(line, "number-word", "%s. %s" % (", ".join(hits), NUMBER_SCOPE))
+
+
+# ---- rules over blocks ----
+WORD = re.compile(r"[^\W_]")
+ABBREV = re.compile(r"\b(?:e\.g|i\.e|etc|vs|cf|approx|Dr|Mr|Mrs|Ms|No|Fig)\.$", re.I)
+
+
+def words(text: str) -> int:
+    return sum(1 for t in text.split() if WORD.search(t))
+
+
+def sentences(text: str) -> list:
+    out, start = [], 0
+    for m in re.finditer(r"[.!?][\"')\]*_]*(?=\s+[\"'(\[*_]*[A-Z0-9])| · ", text):
+        if ABBREV.search(text[start:m.end()]):
+            continue
+        out.append(text[start:m.end()])
+        start = m.end()
+    out.append(text[start:])
+    return [s for s in out if words(s)]
+
+
+def prose_blocks(doc: Doc):
+    """(block, lines, text) for each unit of prose. A callout splits at its list lines."""
+    for b in doc.blocks:
+        if b.kind in ("para", "item", "task"):
+            yield b, b.lines, " ".join(l.prose for l in b.lines)
+        elif b.kind == "callout":
+            unit = []
+            for l in b.lines[1:] + (None,):
+                body = strip_quote(l.raw) if l else ""
+                if unit and (l is None or not body.strip() or ITEM.match(body)):
+                    yield b, tuple(unit), " ".join(u.prose for u in unit)
+                    unit = []
+                if l is not None and body.strip():
+                    unit.append(l)
+
+
+def rule_lengths(doc: Doc, rules: set):
+    for b, lines, text in prose_blocks(doc):
+        sents = sentences(text)
+        if "long-sentence" in rules and any(words(s) > SENTENCE_WORDS for s in sents):
+            longest = max(words(s) for s in sents)
+            yield Problem(lines[0].no, lines[-1].no, "long-sentence", "warn",
+                          "split this sentence, which runs %d words (over %d)" % (longest, SENTENCE_WORDS))
+        if "long-paragraph" in rules and b.kind in ("para", "callout") and len(sents) > PARAGRAPH_SENTENCES:
+            yield Problem(lines[0].no, lines[-1].no, "long-paragraph", "warn",
+                          "split this paragraph, which has %d sentences (over %d)" % (len(sents), PARAGRAPH_SENTENCES))
+
+
+def is_state(b: Block) -> bool:
+    return bool(STATE_CALLOUT.match(b.lines[0].raw))
+
+
+def rule_callouts(doc: Doc, rules: set):
+    blocks = [b for b in doc.blocks if b.kind != "front"]
+    if "callout-first" in rules and doc.whole:
+        for b in blocks:
+            if b.kind in ("heading", "hr", "html"):
+                continue
+            if b.kind == "callout" and not is_state(b):
+                yield at(b.lines[0], "callout-first")
+            break
+    for prev, b in zip(blocks, blocks[1:]):
+        if "callout-stack" in rules and prev.kind == "callout" == b.kind and not is_state(prev):
+            yield at(b.lines[0], "callout-stack")
+    for b in blocks:
+        if b.kind != "callout":
+            continue
+        if "callout-copy" in rules and any(COPY_STEP.search(strip_quote(l.raw).strip()) for l in b.lines):
+            yield at(b.lines[0], "callout-copy")
+
+
+# ---- the log profile ----
+SHA = re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
+
+
+def log_words(text: str) -> int:
+    text = re.sub(r"\[([^\]]*)\]\(", "(", text)  # a markdown link counts as no words
+    text = re.sub(r"\[\[[^\]]*\]\]", MASK, text)
+    return words(SHA.sub(MASK, text))
+
+
+def log_section(doc: Doc) -> list:
+    """The blocks under '### Log', or every block when there is no such heading."""
+    blocks, out, inside = list(doc.blocks), [], False
+    if not any(b.kind == "heading" and re.match(r"^#{2,3}\s+Log\s*$", b.lines[0].raw) for b in blocks):
+        return blocks
+    for b in blocks:
+        if b.kind == "heading":
+            level = len(HEADING.match(b.lines[0].raw).group(1))
+            if re.match(r"^#{2,3}\s+Log\s*$", b.lines[0].raw):
+                inside = True
+                continue
+            if level <= 3:
+                inside = False
+        if inside:
+            out.append(b)
+    return out
+
+
+def rule_log(doc: Doc, rules: set):
+    if "log-length" not in rules:
+        return
+    entry = []
+
+    def judge():
+        if not entry:
+            return None
+        n = sum(log_words(" ".join(l.prose for l in b.lines)) for b in entry)
+        first, last = entry[0].lines[0].no, entry[-1].lines[-1].no
+        entry.clear()
+        if n > LOG_FAIL_WORDS:
+            return Problem(first, last, "log-length", "fail",
+                           "this log entry has %d words. Cut it to %d or fewer (aim under %d) and keep what changed and what waits on whom" % (n, LOG_FAIL_WORDS, LOG_WARN_WORDS))
+        if n > LOG_WARN_WORDS:
+            return Problem(first, last, "log-length", "warn",
+                           "this log entry has %d words. Aim for %d or fewer" % (n, LOG_WARN_WORDS))
+        return None
+
+    for b in log_section(doc):
+        footer = b.kind == "para" and re.match(r"^\s*\*Source:", b.lines[0].raw)
+        if b.kind in ("heading", "hr") or footer:
+            p = judge()
+            if p:
+                yield p
+            continue
+        if b.kind in ("para", "item", "task", "callout"):
+            entry.append(b)
+    p = judge()
+    if p:
+        yield p
+
+
+# ---- the reply profile ----
+UNCOUNTED = ("code", "code-indent", "quote", "callout", "front")
+RELATIVE_PATH = re.compile(r"(?<![\w/.~-])~/[\w.-](?:[\w./-]*[\w/])?")
+
+
+def rule_names(doc: Doc, rules: set):
+    """A path that does not start at the root."""
+    for line in doc.lines:
+        if line.kind in ("code", "code-indent", "front") or not line.raw.strip():
+            continue
+        m = "relative-path" in rules and RELATIVE_PATH.search(line.raw)
+        if m:
+            yield at(line, "relative-path", "'%s' is not a full path: write it from the root, such as "
+                     "/Users/me/project/notes/" % m.group(0))
+
+
+def rule_reply(doc: Doc, rules: set):
+    """A reply over REPLY_WORDS words, not counting fenced code or quoted paste blocks."""
+    if "reply-length" not in rules or not doc.whole:
+        return
+    n = sum(words(l.prose) for l in doc.lines if l.kind not in UNCOUNTED)
+    if n > REPLY_WORDS:
+        yield Problem(1, doc.lines[-1].no, "reply-length", "fail",
+                      "this reply has %d words outside code and quoted paste blocks. Cut it to %d or fewer: say "
+                      "what changed for the owner and what waits on them, and leave the detail in the project note"
+                      % (n, REPLY_WORDS))
+
+
+# ---- the plaintext rules: GitHub titles, bodies and comments are permanent and git-crypt never covers them ----
+PLAINTEXT_SOURCE = "plaintext surfaces are permanent"
+PLAINTEXT_PATTERNS = (
+    ("personal-path", "a personal path", re.compile(r"(?<![\w/.~-])/Users/(?!Shared\b)[A-Za-z][\w.-]*(?=/|\b)"),
+     "global AGENTS.md (Writing Voice): PRs, issues and comments name no personal paths at all",
+     "name the file by its path from the repo root, or by what it holds"),
+    ("identifier", "an AWS access key id", re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])"),
+     PLAINTEXT_SOURCE, "drop it and say what access it grants"),
+    ("identifier", "an ARN", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d*:[^\s`\"')\]]+"),
+     PLAINTEXT_SOURCE, "drop it and name the role or resource by what it does"),
+    ("identifier", "an AWS account id", re.compile(r"(?<![\w.-])\d{12}(?![\w.-])"),
+     PLAINTEXT_SOURCE, "drop it and refer to the finding by its ID, severity and status"),
+    ("ledger-id", "a local ledger ID", re.compile(r"(?<![\w-])FU-\d+(?![\w-])"),
+     "eng-mode: a coordinator's local ledger IDs stay out of the repo",
+     "describe the gap in plain words, or cite a public issue"),
+)
+ALLOW = re.compile(r"prose-lint allow ([a-z-]+(?:,[a-z-]+)*): \S")
+
+
+def allowed(raw: str, rule: str) -> bool:
+    """A line may carry 'prose-lint allow <rule>: <reason>' to keep a match the rule refuses."""
+    m = ALLOW.search(raw)
+    return bool(m) and rule in m.group(1).split(",")
+
+
+PLAINTEXT_SECRET_WHERE = ("never goes on a plaintext surface (%s)"
+                          % PLAINTEXT_SOURCE)
+VAULT_SECRET_WHERE = "never goes in a note"
+MISSING_SHAPES = "unknown (outbox_shapes.py is missing beside prose-lint, so run scripts/install-system.sh)"
+
+
+def find_secret_on(raw: str, cookie: bool, keyed: bool):
+    try:
+        from outbox_shapes import find_secret
+    except ImportError:
+        return MISSING_SHAPES
+    return find_secret(raw, cookie, keyed)
+
+
+def cookie_rows(doc: Doc) -> set:
+    """The lines where a secret-shaped cookie value starts, read across the whole document, since a Cookie header
+    can carry its value on a continued or indented line below its name."""
+    try:
+        from outbox_shapes import cookie_leak_starts
+    except ImportError:
+        return set()
+    text = "\n".join(line.raw for line in doc.lines)
+    starts = list(itertools.accumulate((len(line.raw) + 1 for line in doc.lines), initial=0))
+    return {bisect.bisect_right(starts, pos) - 1 for pos in cookie_leak_starts(text)}
+
+
+def rule_plaintext(doc: Doc, rules: set, profile: str):
+    """Personal paths, account and key identifiers, ledger IDs and credential values, on every line, code included,
+    and in a vault profile frontmatter too."""
+    cookies = cookie_rows(doc) if "secret" in rules else set()
+    vault = profile in VAULT_PROFILES
+    for row, line in enumerate(doc.lines):
+        if (line.kind == "front" and not vault) or not line.raw.strip():
+            continue
+        taken = []
+        for rule, what, rx, source, fix in PLAINTEXT_PATTERNS:
+            if rule not in rules or allowed(line.raw, rule):
+                continue
+            m = next((m for m in rx.finditer(line.raw) if not any(a <= m.start() < b for a, b in taken)), None)
+            if m:
+                taken.append(m.span())
+                yield at(line, rule, "'%s' is %s (%s): %s" % (m.group(0), what, source, fix))
+        shape = "secret" in rules and not allowed(line.raw, "secret") and find_secret_on(line.raw, row in cookies, not vault)
+        if shape and not (shape == "aws-access-key" and taken):
+            where = VAULT_SECRET_WHERE if vault else PLAINTEXT_SECRET_WHERE
+            yield at(line, "secret", "this line holds a %s credential value, which %s: point at where the value "
+                     "lives, or write REDACTED" % (shape, where))
+
+
+# ---- the agents profile ----
+def rule_agents(doc: Doc, rules: set, today: datetime.date):
+    if not doc.whole or not ({"frontmatter", "size", "stale"} & rules):
+        return
+    first = doc.lines[0]
+    updated = doc.front.get("updated", "")
+    if "frontmatter" in rules and not re.match(r"^\d{4}-\d{2}-\d{2}$", updated):
+        yield at(first, "frontmatter")
+    if "size" in rules and len(doc.lines) > AGENTS_MAX_LINES:
+        yield at(first, "size", "this file has %d lines, so %s" % (len(doc.lines), RULES["size"][1]))
+    if "stale" in rules and updated[:10]:
+        try:
+            due = (datetime.date.fromisoformat(doc.front["expires"]) if "expires" in doc.front
+                   else datetime.date.fromisoformat(updated[:10]) + datetime.timedelta(days=AGENTS_STALE_DAYS))
+        except ValueError:
+            return
+        if today > due:
+            yield at(first, "stale", "this file was due for review on %s, so %s" % (due, RULES["stale"][1]))
+
+
+def lint_text(text: str, profile: str, whole: bool = True, today: datetime.date | None = None,
+              skip: frozenset = frozenset()) -> list:
+    rules = set(PROFILES[profile]) - skip
+    doc = parse(text, whole)
+    found = []
+    for gen in (rule_chars(doc, rules), rule_bold_label(doc, rules), rule_number_word(doc, rules),
+                rule_lengths(doc, rules),
+                rule_callouts(doc, rules), rule_log(doc, rules), rule_reply(doc, rules),
+                rule_names(doc, rules), rule_plaintext(doc, rules, profile),
+                rule_agents(doc, rules, today or datetime.date.today())):
+        found.extend(gen)
+    return sorted(found, key=lambda p: (p.start, p.rule))
+
+
+# ---- paths and profiles ----
+def profile_for(path: str) -> str | None:
+    """The profile a path gets, or None when the path is not linted (generated agent output)."""
+    real = os.path.realpath(path)
+    rel = os.path.relpath(real, VAULT) if real.startswith(VAULT + os.sep) else None
+    if rel is None:
+        return "github"
+    if re.match(r"^_agents/reports/", rel):
+        return None
+    if rel.startswith("_agents/"):
+        return "agents"
+    if rel.startswith("daily/"):
+        return "log"
+    return "note"
+
+
+def parse_lines(spec: str) -> list:
+    spans = []
+    for part in filter(None, spec.split(",")):
+        a, _, b = part.partition("-")
+        spans.append((int(a), int(b or a)))
+    return spans
+
+
+def in_spans(p: Problem, spans) -> bool:
+    return spans is None or any(p.start <= b and a <= p.end for a, b in spans)
+
+
+def fmt(path: str, p: Problem) -> str:
+    return "%s:%d: %s: %s%s" % (path, p.start, p.rule, p.message, " [warn]" if p.severity == "warn" else "")
+
+
+def commit_body(text: str) -> tuple:
+    """The body of a commit message after the subject, without comments, the diff or trailers."""
+    lines = text.split("\n")
+    if "# ------------------------ >8 ------------------------" in lines:
+        lines = lines[:lines.index("# ------------------------ >8 ------------------------")]
+    kept = ["" if l.startswith("#") else l for l in lines]
+    while kept and re.match(r"^[A-Za-z-]+: .+$|^\s*$", kept[-1]):
+        kept.pop()
+    return "\n".join(kept[1:]), 1  # body text, and the line offset of its first line
+
+
+# ---- Claude Code hooks: they never fail the tool call, whatever goes wrong ----
+def read_file(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def lint_new_text(path: str, profile: str, pieces: list, whole_write: bool) -> list:
+    """Problems in the new text only: each piece is linted in its place in the saved file
+    when it can be found there, so fences and sections parse right, else on its own."""
+    saved, found = read_file(path), []
+    for piece in pieces:
+        if not piece.strip():
+            continue
+        if saved is not None and piece in saved:
+            first = saved[:saved.index(piece)].count("\n") + 1
+            span = [(first, first + piece.count("\n"))]
+            found += [p for p in lint_text(saved, profile) if in_spans(p, span)]
+        else:
+            found += lint_text(piece, profile, whole=whole_write)
+    return sorted(set(found), key=lambda p: (p.start, p.rule))
+
+
+def hook_post_tool(data: dict) -> int:
+    ti = data.get("tool_input") or {}
+    path = ti.get("file_path") or ""
+    real = os.path.realpath(path) if path else ""
+    if not real.lower().endswith((".md", ".markdown")):
+        return 0
+    if not any(real.startswith(root + os.sep) for root in (VAULT, REPOS)):
+        return 0
+    profile = profile_for(real)
+    if profile is None:
+        return 0
+    if "content" in ti:
+        pieces = [ti["content"]]
+    else:
+        pieces = [ti.get("new_string") or ""] + [e.get("new_string") or "" for e in ti.get("edits") or []]
+    found = lint_new_text(real, profile, pieces, "content" in ti)
+    if not found:
+        return 0
+    listing = "\n".join(fmt(path, p) for p in found)
+    if any(p.severity == "fail" for p in found):
+        out = {"decision": "block", "reason": "prose-lint (%s profile) found slop in the text you just wrote. "
+               "Fix each line below in the file, then carry on:\n%s" % (profile, listing)}
+    else:
+        out = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext":
+               "prose-lint warnings on the text you just wrote. Fix them if it reads better:\n" + listing}}
+    print(json.dumps(out))
+    return 0
+
+
+def last_reply(transcript: str) -> str:
+    """The text of the last assistant message in a Claude Code transcript (JSONL)."""
+    text = read_file(transcript or "") or ""
+    for raw in reversed(text.splitlines()):
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        msg = entry.get("message") or {}
+        if entry.get("type") == "assistant" and isinstance(msg.get("content"), list):
+            parts = [c.get("text", "") for c in msg["content"] if c.get("type") == "text"]
+            if any(parts):
+                return "\n".join(parts)
+    return ""
+
+
+def state_root() -> str:
+    return os.environ.get("PROSE_LINT_STATE") or os.path.join(HOME, ".cache", "prose-lint")
+
+
+def stop_state(session: str, kind: str = "stop", ext: str = "count") -> str:
+    return os.path.join(state_root(), "%s-%s.%s" % (kind, re.sub(r"[^\w-]", "_", session), ext))
+
+
+def deferred_state(session: str) -> str:
+    return stop_state(session, "deferred", "json")
+
+
+def send_backs(session: str, active: bool) -> int:
+    """How many corrections this reply was already blocked for: 0 for a fresh reply, else the session's count."""
+    if not active:
+        return 0
+    try:
+        with open(stop_state(session), encoding="utf-8") as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def save_send_backs(session: str, n: int) -> None:
+    path = stop_state(session)
+    if n == 0:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(str(n))
+
+
+DEFERRED_SHOWN, DEFERRED_KEEP_DAYS, EXCERPT_CHARS = 6, 7, 70
+REPEAT = "over the limit in this session"
+
+
+def read_deferred(path: str) -> list:
+    try:
+        saved = json.loads(read_file(path) or "[]")
+    except ValueError:
+        return []
+    return [d for d in saved if isinstance(d, dict)] if isinstance(saved, list) else []
+
+
+def excerpt(text: str, p: Problem) -> str:
+    """The line a one-line finding sits on, cut short; nothing for a finding over the whole reply."""
+    lines = text.split("\n")
+    if p.start != p.end or not 0 < p.start <= len(lines):
+        return ""
+    raw = lines[p.start - 1].strip()
+    return raw[:EXCERPT_CHARS] + ("..." if len(raw) > EXCERPT_CHARS else "")
+
+
+def prune_deferred(root: str) -> None:
+    """Drops what sessions that never sent another prompt left behind."""
+    cutoff = datetime.datetime.now().timestamp() - DEFERRED_KEEP_DAYS * 86400
+    with os.scandir(root) as entries:
+        for e in entries:
+            try:
+                if e.name.startswith(("deferred-", "over-")) and e.stat().st_mtime < cutoff:
+                    os.remove(e.path)
+            except OSError:
+                continue
+
+
+def save_deferred(session: str, text: str, problems: list) -> None:
+    path = deferred_state(session)
+    saved = read_deferred(path)
+    for p in problems:
+        item = {"rule": p.rule, "message": p.message, "line": excerpt(text, p)}
+        if p.rule == "reply-length":  # its message counts repeats, so one line stands for them all
+            if REPEAT not in p.message and any(REPEAT in str(d.get("message")) for d in saved):
+                continue  # a correction is not a new reply, so the count the blocked reply earned stays
+            saved = [d for d in saved if d.get("rule") != "reply-length"]
+        if item not in saved:
+            saved.append(item)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(saved, f)
+    os.replace(path + ".tmp", path)
+    prune_deferred(os.path.dirname(path))
+
+
+REPLY_AIM = REPLY_WORDS * 3 // 4
+
+
+def over_length(session: str) -> int:
+    """Counts one more over-length reply in the session and returns how many it has sent."""
+    path = stop_state(session, "over")
+    try:
+        n = max(int((read_file(path) or "0").strip() or 0), 0) + 1
+    except ValueError:
+        n = 1
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(str(n))
+    os.replace(path + ".tmp", path)
+    return n
+
+
+def name_the_cause(p: Problem, n: int) -> Problem:
+    """A repeat names why the limit keeps slipping: the hook counts a reply only after it has been sent."""
+    return replace(p, message=p.message + ". This is reply %d %s. A reply is counted "
+                   "only after it is sent, so measure the next draft first: save it to a file, run `prose-lint "
+                   "--profile reply < FILE`, and cut until it passes. Aim for %d words" % (n, REPEAT, REPLY_AIM))
+
+
+def deferred_note(saved: list) -> str:
+    rows = ["- %s%s: %s" % (d.get("rule"), ', on "%s"' % d["line"] if d.get("line") else "", d.get("message"))
+            for d in saved[:DEFERRED_SHOWN]]
+    if len(saved) > DEFERRED_SHOWN:
+        rows.append("- and %d more like these" % (len(saved) - DEFERRED_SHOWN))
+    return ("prose-lint: your last reply went through as written, so do not send it again. It broke these "
+            "writing rules, which your next replies keep:\n" + "\n".join(rows))
+
+
+def hook_prompt(data: dict) -> int:
+    """Hands the model the deferred findings of its last reply in this session, once."""
+    session = data.get("session_id") or ""
+    if not session:
+        return 0
+    path = deferred_state(session)
+    saved = read_deferred(path)
+    if os.path.exists(path):
+        os.remove(path)
+    if saved:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                 "additionalContext": deferred_note(saved)}}))
+    return 0
+
+
+def hook_stop(data: dict) -> int:
+    session, active = data.get("session_id") or "", bool(data.get("stop_hook_active"))
+    if active and not session:
+        return 0
+    text = data.get("last_assistant_message") or last_reply(data.get("transcript_path"))
+    fails = [p for p in (lint_text(text, "reply") if text else []) if p.severity == "fail"]
+    if session and not active and any(p.rule == "reply-length" for p in fails):
+        n = over_length(session)
+        if n > 1:
+            fails = [name_the_cause(p, n) if p.rule == "reply-length" else p for p in fails]
+    fix = [p for p in fails if REPLY_CLASS.get(p.rule, IN_PLACE) == IN_PLACE]
+    sent = send_backs(session, active) if session else 0
+    block = bool(fix) and sent < STOP_SEND_BACKS
+    if session:
+        save_send_backs(session, sent + 1 if block else 0)
+        later = [p for p in fails if p not in fix] if block else fails
+        if later:
+            save_deferred(session, text, later)
+    listing = "\n".join(fmt("reply", p) for p in fix[:12])
+    if block:
+        out = {"decision": "block", "reason": "prose-lint: your last reply reached the reader as written, but these "
+               "lines leave them without what they need (attempt %d of %d). Do not repeat the reply. Send only the "
+               "corrected lines, each in full, or, for an offer, do the work and report it:\n%s"
+               % (sent + 1, STOP_SEND_BACKS, listing)}
+    elif fix and sent >= STOP_SEND_BACKS:
+        out = {"systemMessage": "prose-lint: this reply still fails after %d corrections, so it went through as it "
+               "is:\n%s" % (STOP_SEND_BACKS, listing)}
+    else:
+        return 0
+    print(json.dumps(out))
+    return 0
+
+
+COMMIT_MSG_HOOK = """#!/usr/bin/env bash
+# Warn-only prose check of the commit message body. Installed by: prose-lint install-commit-msg
+lint="$(command -v prose-lint || echo "$HOME/.local/bin/prose-lint")"
+if [ -x "$lint" ]; then "$lint" --commit-msg "$1" --warn-only >&2 || true; fi
+exit 0
+"""
+
+
+def install_commit_msg() -> int:
+    try:
+        hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], check=True,
+                               capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        print("prose-lint: not inside a git repository, so cd into the repo first", file=sys.stderr)
+        return 2
+    dest = os.path.join(hooks, "commit-msg")
+    if os.path.exists(dest):
+        print("prose-lint: %s already exists, so add this line to it instead:\n"
+              '  prose-lint --commit-msg "$1" --warn-only >&2 || true' % dest, file=sys.stderr)
+        return 1
+    os.makedirs(hooks, exist_ok=True)
+    with open(dest, "w", encoding="utf-8") as f:
+        f.write(COMMIT_MSG_HOOK)
+    os.chmod(dest, 0o755)
+    print("prose-lint: installed %s (warn-only)" % dest)
+    return 0
+
+
+# ---- command line ----
+def usage(msg: str) -> int:
+    print("prose-lint: %s\n%s" % (msg, __doc__.split("\n\n")[1]), file=sys.stderr)
+    return 2
+
+
+def parse_args(argv: list):
+    opts = {"profile": None, "fragment": False, "lines": None, "warn_only": False,
+            "name": None, "commit_msg": None, "files": []}
+    it = iter(argv)
+    for a in it:
+        if a in ("--profile", "--lines", "--name", "--commit-msg"):
+            value = next(it, None)
+            if value is None:
+                raise ValueError("%s needs a value" % a)
+            opts[a[2:].replace("-", "_")] = value
+        elif a == "--fragment":
+            opts["fragment"] = True
+        elif a == "--warn-only":
+            opts["warn_only"] = True
+        elif a in ("-h", "--help"):
+            raise ValueError("help")
+        elif a.startswith("-") and a != "-":
+            raise ValueError("unknown option %s" % a)
+        else:
+            opts["files"].append(a)
+    if opts["profile"] and opts["profile"] not in PROFILES:
+        raise ValueError("unknown profile %s, pick one of %s" % (opts["profile"], ", ".join(PROFILES)))
+    if opts["lines"]:
+        opts["lines"] = parse_lines(opts["lines"])
+    return opts
+
+
+def inputs(opts: dict):
+    """Yields (shown path, text, profile, line offset, skipped rules) for each input to lint."""
+    if opts["commit_msg"]:
+        text = read_file(opts["commit_msg"])
+        if text is None:
+            raise ValueError("cannot read %s" % opts["commit_msg"])
+        body, offset = commit_body(text)
+        yield opts["commit_msg"], body, "github", offset, frozenset()
+        return
+    if not opts["files"] or opts["files"] == ["-"]:
+        profile = opts["profile"] or (opts["name"] and profile_for(opts["name"]))
+        if not profile:
+            raise ValueError("stdin needs --profile, or --name with a path that picks one")
+        yield opts["name"] or "-", sys.stdin.read(), profile, 0, frozenset()
+        return
+    for path in opts["files"]:
+        text = read_file(path)
+        if text is None:
+            raise ValueError("cannot read %s" % path)
+        profile = opts["profile"] or profile_for(path)
+        if profile:
+            yield path, text, profile, 0, frozenset()
+
+
+def main(argv: list) -> int:
+    if argv[:1] == ["hook"] and len(argv) == 2 and argv[1] in ("claude-post-tool", "claude-stop", "claude-prompt"):
+        try:
+            data = json.loads(sys.stdin.read() or "{}")
+            if argv[1] == "claude-post-tool":
+                return hook_post_tool(data)
+            if argv[1] == "claude-prompt":
+                return hook_prompt(data)
+            return hook_stop(data)
+        except Exception as exc:  # a hook must never break the session
+            print("prose-lint hook error: %s" % exc, file=sys.stderr)
+            return 0
+    if argv == ["install-commit-msg"]:
+        return install_commit_msg()
+    try:
+        opts = parse_args(argv)
+        failed = False
+        for path, text, profile, offset, skip in inputs(opts):
+            for p in lint_text(text, profile, whole=not opts["fragment"], skip=skip):
+                if in_spans(p, opts["lines"]):
+                    print(fmt(path, Problem(p.start + offset, p.end + offset, p.rule, p.severity, p.message)))
+                    failed = failed or p.severity == "fail"
+    except ValueError as exc:
+        return usage(str(exc))
+    return 1 if failed and not opts["warn_only"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

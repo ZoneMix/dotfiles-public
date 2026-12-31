@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Stand-in ardia for the ardia-tab and ardia-profile tests. State lives in $FAKE_STATE:
+#   ardia-windows.json  the windows Ardia lists; geometry/<id> where each one is (the new window follows yabai)
+#   profiles.json       the profiles Ardia lists (default: one isolated profile, p-test)
+#   calls               every call that changes things, one line each
+# windows.create makes the test's window and, at the same moment, another agent's window with a lower
+# yabai id, both tiled on the main display. FAKE_CREATE_DELAY seconds pass before it does.
+# FAKE_WINDOWS_FAIL=1 makes the window list fail, as when Ardia's control socket stops answering.
+# FAKE_APPLY_DELAY seconds pass before apply answers, so a reader can stop reading first.
+# FAKE_NEW_TABS is the JSON tabs array the window list gives the new window (default: 1 active tab, tab-first).
+# FAKE_WINDOW_ID is the new window's id as JSON (default "w-mine"), so 42 gives a numeric id.
+# FAKE_LIST_AFTER_CREATE=fail makes the window list fail once a window was created, and not-json makes it print text.
+set -euo pipefail
+S=$FAKE_STATE
+AGENT_UUID=00000000-0000-4000-8000-000000000001
+MINE=${FAKE_WINDOW_ID:-'"w-mine"'}
+
+with_lock() {
+  until mkdir "$S/ardia.lock" 2>/dev/null; do sleep 0.01; done
+  "$@"
+  rmdir "$S/ardia.lock"
+}
+
+new_window() {
+  jq -cn --argjson id "$1" --argjson x "$2" '{id: $id, app: "Ardia", display: 1, space: 1,
+    "is-floating": false, frame: {x: $x, y: 40, w: 1200, h: 900}}' > "$S/w/$1"
+}
+
+param() {
+  local key=$1 arg
+  shift
+  for arg in "$@"; do case "$arg" in "$key="*) echo "${arg#"$key="}" ;; esac; done
+}
+
+windows() { cat "$S/ardia-windows.json" 2>/dev/null || echo '[]'; }
+profiles() { cat "$S/profiles.json" 2>/dev/null || echo '[{"id": "p-test", "name": "test", "sharesDataWith": []}]'; }
+
+add_window() {
+  local tabs='[{"id": "tab-first", "active": true}]'
+  windows | jq -c --arg p "$1" --argjson t "${FAKE_NEW_TABS:-$tabs}" --argjson id "$MINE" \
+    '. + [{id: $id, profile: $p, kind: "normal", tabs: $t}]' > "$S/ardia-windows.new"
+  mv "$S/ardia-windows.new" "$S/ardia-windows.json"
+}
+
+add_profile() {
+  local id=$1 name=$2 share=$3
+  profiles | jq -c --arg id "$id" --arg n "$name" --arg s "$share" \
+    '. + [{id: $id, name: $n, sharesDataWith: (if $s == "" then [] else [$s] end)}]' > "$S/profiles.new"
+  mv "$S/profiles.new" "$S/profiles.json"
+}
+
+[ "$1" = call ] || { echo "fake ardia: expected call" >&2; exit 64; }
+method=$2
+shift 2
+case "$method" in
+  windows)
+    [ -z "${FAKE_WINDOWS_FAIL:-}" ] || { echo "ardia: Ardia isn't answering" >&2; exit 1; }
+    if grep -qs '^ardia windows.create' "$S/calls"; then
+      case "${FAKE_LIST_AFTER_CREATE:-}" in
+        fail) echo "ardia: Ardia isn't answering" >&2; exit 1 ;;
+        not-json) echo "Ardia is restarting"; exit 0 ;;
+      esac
+    fi
+    windows ;;
+  windows.create)
+    echo "ardia windows.create $*" >> "$S/calls"
+    sleep "${FAKE_CREATE_DELAY:-0}"
+    new_window "$FAKE_OTHER_ID" 300
+    new_window "$FAKE_MINE_ID" 700
+    with_lock add_window "$(param profile "$@")"
+    jq -cn --argjson id "$MINE" '{window: {id: $id}}' ;;
+  windows.geometry)
+    win=$(param window "$@")
+    if [ "$win" = "$(jq -r . <<< "$MINE")" ]; then
+      jq -c --arg u "$AGENT_UUID" '.frame as $f | {display: (if .display == 3 then $u else "MAIN-UUID" end),
+        frame: [$f.x, (1440 - $f.y - $f.h), $f.w, $f.h]}' "$S/w/$FAKE_MINE_ID"
+    else
+      cat "$S/geometry/$win" 2>/dev/null || { echo "fake ardia: unknown window $win" >&2; exit 1; }
+    fi ;;
+  apply)
+    echo "ardia apply $*" >> "$S/calls"
+    sleep "${FAKE_APPLY_DELAY:-0}"
+    echo '{"results": [{"tabs": ["tab-new"]}]}' ;;
+  profiles.list) profiles ;;
+  profiles.create)
+    echo "ardia profiles.create $*" >> "$S/calls"
+    id="p-new-$(grep -c '^ardia profiles.create' "$S/calls")"
+    with_lock add_profile "$id" "$(param name "$@")" "$(param shareDataWith "$@")"
+    jq -cn --arg id "$id" --arg n "$(param name "$@")" '{id: $id, name: $n}' ;;
+  *) echo "fake ardia: unsupported $method" >&2; exit 64 ;;
+esac

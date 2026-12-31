@@ -1,0 +1,6 @@
+/* Each colour holds both its sides in light-dark(), and only the dark sides collide. */
+:root {
+  color-scheme: light dark;
+  --status-failed: light-dark(oklch(0.45 0.17 25), oklch(0.72 0.14 25));
+  --status-stale: light-dark(oklch(0.62 0.16 60), oklch(0.74 0.14 60));
+}

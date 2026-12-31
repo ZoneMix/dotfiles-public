@@ -1,0 +1,5 @@
+.section {
+  margin-block: --spacing(4);
+  padding: calc(var(--spacing) * 3) 1rem;
+  row-gap: 48px;
+}

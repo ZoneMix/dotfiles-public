@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Open URLs as tabs in one Ardia profile's window on the agent display, reusing it.
+#   ardia-tab PROJECT|PROFILE_ID URL [URL...]   open the URLs as new tabs in that profile's agent window,
+#                                               or make one window, park it, and open the rest there
+# PROJECT resolves through ardia-profile; a PROFILE_ID must be a project's profile or one that shares nothing.
+# Prints the window id and each new tab id. ARDIA_TAB_ACTIVATE=1 brings the first new tab to front.
+# ARDIA_TAB_NEW_WINDOW=side-by-side opens a second window, only for two pages that must show at once.
+# One window per profile keeps agent work in tabs, not a pile of windows.
+set -euo pipefail
+[ $# -ge 2 ] || { sed -n '2,8p' "$0" >&2; exit 64; }
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+case "$1" in
+  default | p-*) PROFILE=$1; "$HERE/ardia-profile" check "$PROFILE" > /dev/null || exit $? ;;
+  *) PROFILE=$("$HERE/ardia-profile" "$1") || exit $? ;;
+esac
+shift
+TARGET_UUID=$("$HERE/agent-display" uuid)
+ACTIVATE=${ARDIA_TAB_ACTIVATE:-0}
+case "${ARDIA_TAB_NEW_WINDOW:-}" in
+  "") SIDE_BY_SIDE=0 ;;
+  side-by-side) SIDE_BY_SIDE=1 ;;
+  *) echo "ardia-tab: ARDIA_TAB_NEW_WINDOW takes only side-by-side, for two pages that must show at once" >&2; exit 64 ;;
+esac
+
+# Two lanes opening one profile at once could both see no window and both make one.
+LOCK=/tmp/ardia-tab.$PROFILE.lock
+LOCK_STALE_SECONDS=60
+until mkdir "$LOCK" 2> /dev/null; do
+  age=$(( $(date +%s) - $(stat -f %m "$LOCK" 2> /dev/null || date +%s) ))
+  [ "$age" -lt "$LOCK_STALE_SECONDS" ] || rmdir "$LOCK" 2> /dev/null || true
+  sleep 0.1
+done
+trap 'rmdir "$LOCK" 2> /dev/null || true' EXIT
+
+# Exit 1 means the profile has no agent window; 2 means Ardia could not say, so making one would be a guess.
+agent_window() {
+  local windows id geometry
+  windows=$(ardia call windows --json) || { echo "ardia-tab: Ardia did not list its windows; opening nothing" >&2; return 2; }
+  for id in $(jq -r --arg p "$PROFILE" '.[] | select(.profile == $p and .kind == "normal") | .id' <<< "$windows"); do
+    geometry=$(ardia call windows.geometry -p window="$id" --json) ||
+      { echo "ardia-tab: Ardia did not say where window $id is; opening nothing" >&2; return 2; }
+    if jq -e --arg u "$TARGET_UUID" '.display == $u' <<< "$geometry" > /dev/null; then
+      echo "$id"; return 0
+    fi
+  done
+  return 1
+}
+
+open_tabs() {
+  local win=$1; shift
+  local urls activate
+  urls=$(printf '%s\n' "$@" | jq -R . | jq -cs .)
+  activate=$([ "$ACTIVATE" = 1 ] && echo true || echo false)
+  ardia call apply --json --params "$(jq -cn --arg w "$win" --argjson u "$urls" --argjson a "$activate" \
+    '{ops: [{op: "open", urls: $u, window: $w, activate: $a}]}')" | jq -r '.results[0].tabs[] | "tab \(.)"'
+}
+
+# windows.create returns only the window, so its first tab comes from the window list.
+new_window_tab() {
+  local tab
+  tab=$(ardia call windows --json | jq -r --arg w "$1" 'first(.[] | select((.id | tostring) == $w)) | (.tabs // []) as $t
+    | (($t | map(select(.active == true))) + $t)[0].id // empty | tostring') || tab=""
+  if [ -n "$tab" ]; then echo "tab $tab"; else echo "ardia-tab: window $1 opened, but Ardia listed no tab for it" >&2; fi
+}
+
+ardia_yabai_ids() {
+  yabai -m query --windows | jq -r '.[] | select(.app | test("^Ardia"; "i")) | .id' | sort
+}
+
+# Ardia reports frames from the bottom-left of the primary display, yabai from its top-left.
+yabai_ids_for() {
+  local frame primary_h
+  frame=$(ardia call windows.geometry -p window="$1" --json | jq -c '.frame')
+  primary_h=$(yabai -m query --displays | jq '.[] | select(.frame.x == 0 and .frame.y == 0) | .frame.h')
+  yabai -m query --windows | jq -r --argjson f "$frame" --argjson ph "$primary_h" '
+    def near($a; $b): ($a - $b) * ($a - $b) < 4;
+    .[] | select(.app | test("^Ardia"; "i"))
+    | select(near(.frame.x; $f[0]) and near(.frame.w; $f[2]) and near(.frame.h; $f[3])
+             and near(.frame.y; $ph - $f[1] - $f[3])) | .id' | sort
+}
+
+found=0
+win=$(agent_window) || found=$?
+[ "$found" -le 1 ] || exit 2
+if [ "$found" = 0 ] && [ "$SIDE_BY_SIDE" = 0 ]; then
+  echo "window $win (reused)"
+  ids=$(yabai_ids_for "$win")
+  # shellcheck disable=SC2086 # ids are bare numbers
+  [ -z "$ids" ] || "$HERE/ardia-park" adopt $ids >&2 || echo "ardia-tab: could not float window $win" >&2
+  open_tabs "$win" "$@"
+  exit 0
+fi
+
+before=$(ardia_yabai_ids)
+win=$(ardia call windows.create -p profile="$PROFILE" -p url="$1" --json | jq -r '.window.id // .id // .windowId')
+[ -n "$win" ] && [ "$win" != null ] || { echo "ardia-tab: windows.create returned no window id" >&2; exit 1; }
+mine=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  mine=$(comm -12 <(comm -13 <(echo "$before") <(ardia_yabai_ids)) <(yabai_ids_for "$win"))
+  [ -n "$mine" ] && break
+  sleep 0.5
+done
+[ -n "$mine" ] || { echo "ardia-tab: window $win opened but yabai never listed it at its frame; park it by hand" >&2; exit 3; }
+first=$(yabai -m query --windows --window "$(head -1 <<< "$mine")" | jq -r .display)
+for yid in $mine; do "$HERE/ardia-park" "$yid" >&2; done
+yids=$(paste -sd " " - <<< "$mine")
+if [ "$first" = "$("$HERE/agent-display" index)" ]; then
+  echo "window $win (new, yabai $yids, opened on the agent display)"
+else
+  echo "window $win (new, yabai $yids, opened on display $first and was moved)"
+fi
+shift
+# A caller may stop reading at the first tab line, so every tab line goes out in 1 write after the last call.
+rc=0
+tabs=$(new_window_tab "$win"; [ $# -eq 0 ] || open_tabs "$win" "$@") || rc=$?
+[ -z "$tabs" ] || echo "$tabs"
+exit "$rc"

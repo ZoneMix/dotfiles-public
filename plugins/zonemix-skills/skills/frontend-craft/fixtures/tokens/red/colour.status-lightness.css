@@ -1,0 +1,5 @@
+:root {
+  --status-failed: #e5484d;
+  --status-stale: #f76b15;
+  --status-passed: oklch(0.85 0.12 150);
+}

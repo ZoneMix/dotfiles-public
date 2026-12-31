@@ -1,0 +1,3 @@
+- Where tests run: {{TESTS_RUN}}. {{quote:references/coordinating.md|A job meant for remote hosts fails closed when they're unavailable, with the reason. It never falls back to the shared machine}}.
+- Heavy runs: {{quote:references/coordinating.md|Run every heavy command through `heavy-slot.sh`}}: `{{SCRIPTS}}/heavy-slot.sh run -- <command>`. It holds each run until a machine-wide slot is free.
+- Load: {{quote:references/coordinating.md|Never wait on the CPU load before a heavy run. The slot's floors on free memory and disk hold it instead}}.

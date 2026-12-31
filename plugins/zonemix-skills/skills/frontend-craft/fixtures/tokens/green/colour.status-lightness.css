@@ -1,0 +1,16 @@
+/* A light theme and a dark one, with each status 1 lightness step from the next. */
+:root {
+  --red-600: oklch(0.45 0.17 25);
+  --status-failed: var(--red-600);
+  --status-stale: oklch(0.62 0.16 60);
+  --status-passed: oklch(0.82 0.13 150);
+  --status-unknown: hsl(210 20% 98%);
+  --surface: #ffffff;
+}
+
+.dark {
+  --status-failed: oklch(0.88 0.1 25);
+  --status-stale: oklch(0.74 0.14 60);
+  --status-passed: oklch(0.55 0.12 150);
+  --status-unknown: rgb(50 54 62);
+}

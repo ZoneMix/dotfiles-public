@@ -1,0 +1,44 @@
+{"expect":"deny","why":"a semicolon runs the add even when the cd fails","command":"cd /tmp/repo; git add a.txt"}
+{"expect":"deny","why":"a line break runs the commit even when the cd fails","command":"cd /tmp/repo\ngit commit -m x"}
+{"expect":"deny","why":"|| true swallows the failed cd","command":"cd /tmp/repo || true; git reset --hard"}
+{"expect":"deny","why":"a semicolon later in the chain lets the push run","command":"cd /tmp/repo && make; git push"}
+{"expect":"deny","why":"pushd counts as a cd","command":"pushd /tmp/repo; git stash pop"}
+{"expect":"deny","why":"deleting a branch writes refs","command":"cd /tmp/repo; git branch -D old"}
+{"expect":"deny","why":"setting config writes","command":"cd /tmp/repo; git config core.sparseCheckout true"}
+{"expect":"deny","why":"sparse-checkout after a cd","command":"cd /tmp/wt; git sparse-checkout set src"}
+{"expect":"deny","why":"a wrapper before git still runs it","command":"cd /tmp/repo; timeout 60 git worktree add /tmp/b"}
+{"expect":"deny","why":"ruling 2: && before the add and commit still denies","command":"cd /tmp/repo && git add a.txt && git commit -m x"}
+{"expect":"deny","why":"ruling 2: a line break after && still denies","command":"cd /tmp/repo &&\n  git push origin main"}
+{"expect":"deny","why":"ruling 2: || exit after the cd still denies","command":"cd /tmp/repo || exit 1; git commit -m x"}
+{"expect":"deny","why":"ruling 2: cd && git push with a pipe after it denies","command":"cd /tmp/repo && git push 2>&1 | tail -3"}
+{"expect":"allow","why":"reads after a cd change nothing","command":"cd /tmp/repo && git status && git log --oneline -3"}
+{"expect":"allow","why":"-C names the checkout","command":"cd /tmp/repo; git -C /tmp/repo add a.txt"}
+{"expect":"allow","why":"--git-dir and --work-tree name the checkout","command":"cd /tmp/repo; git --git-dir=/tmp/repo/.git --work-tree=/tmp/repo add a"}
+{"expect":"allow","why":"no cd at all","command":"git add a.txt && git commit -m x"}
+{"expect":"allow","why":"git quoted for ssh runs on the host","command":"ssh host 'cd /srv/app; git pull'"}
+{"expect":"allow","why":"git in an echo is text","command":"cd /tmp/repo; echo 'git commit'"}
+{"expect":"allow","why":"branch --show-current reads","command":"cd /tmp/repo; git branch --show-current"}
+{"expect":"allow","why":"reading one config key","command":"cd /tmp/repo; git config user.email"}
+{"expect":"allow","why":"stash list and worktree list read","command":"cd /tmp/repo; git stash list; git worktree list"}
+{"expect":"allow","why":"a cd inside a commit message is text","command":"git commit -m \"cd /tmp; git push\""}
+{"expect":"deny","why":"ruling 2: pushd && git commit denies","command":"pushd /tmp/repo && git commit -m x"}
+{"expect":"deny","why":"ruling 2: cd && git commit in a subshell denies","command":"(cd /tmp/repo && git commit -am x)"}
+{"expect":"deny","why":"ruling 2: cd with no path then a write denies","command":"cd && git pull"}
+{"expect":"allow","why":"ruling 2: pushd then a read passes","command":"pushd /tmp/repo && git diff --stat && popd"}
+{"expect":"allow","why":"ruling 2: a cd heredoc line inside the commit message is text","command":"git -C /tmp/repo commit -m \"$(cat <<'EOF'\ncd /tmp\ngit push\nEOF\n)\""}
+{"expect":"allow","why":"a cd inside a subshell ends with it, so the add runs where the shell started","command":"(cd packages/cli && npx tsc); git add packages/cli/a.ts"}
+{"expect":"deny","why":"a cd inside a subshell still aims a write in the same subshell","command":"(cd /tmp/repo; git add a)"}
+{"expect":"allow","why":"git tag -v verifies a tag","command":"cd /tmp/repo && git tag -v v1.0"}
+{"expect":"allow","why":"git apply --check changes nothing","command":"cd /tmp/repo && git apply --cached --check /tmp/x.patch"}
+{"expect":"deny","why":"git apply writes the tree","command":"cd /tmp/repo && git apply /tmp/x.patch"}
+{"expect":"deny","why":"review 9: a relative -C after a cd is read from where the cd went","command":"cd /tmp/repo && git -C sub add a.txt"}
+{"expect":"deny","why":"review 9: -C . after a cd is the cd","command":"cd /tmp/repo; git -C . commit -m x"}
+{"expect":"deny","why":"review 9: a relative --git-dir after a cd","command":"cd /tmp; git --git-dir=repo/.git --work-tree=/tmp/repo add a"}
+{"expect":"allow","why":"review 9: an absolute -C after a cd names the checkout","command":"cd /tmp/x && git -C /tmp/repo add a.txt"}
+{"expect":"allow","why":"review 9: a -C from ~ after a cd names the checkout","command":"cd /tmp/x && git -C ~/repo add a.txt"}
+{"expect":"allow","why":"review 9: a relative -C with no cd before it","command":"git -C sub add a.txt"}
+{"expect":"deny","why":"review 9: cd and a write inside bash -c","command":"bash -c \"cd /tmp/repo && git add a.txt\""}
+{"expect":"deny","why":"review 9: cd and a write inside sh -c","command":"sh -c 'cd /tmp/repo; git commit -m x'"}
+{"expect":"deny","why":"review 9: a bash -c write after an outer cd runs where the cd went","command":"cd /tmp/repo && bash -lc 'git push'"}
+{"expect":"allow","why":"review 9: a read inside bash -c after a cd","command":"bash -c \"cd /tmp/repo && git status\""}
+{"expect":"allow","why":"review 9: bash -c with -C and no cd","command":"bash -c \"git -C /tmp/repo add a\""}

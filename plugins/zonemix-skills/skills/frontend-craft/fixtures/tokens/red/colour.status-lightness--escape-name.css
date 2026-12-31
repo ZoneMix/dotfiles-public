@@ -1,0 +1,5 @@
+/* An escape in a name is the letter it stands for, so the browser sets --status-warn, which looks like ok, and it fails. */
+:root {
+  --status-ok: #2e7d32;
+  --status-w\61rn: #2e7d32;
+}

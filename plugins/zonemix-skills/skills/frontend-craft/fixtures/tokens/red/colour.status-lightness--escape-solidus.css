@@ -1,0 +1,7 @@
+/* A backslash outside a string escapes the solidus after it, so no comment opens and warn, which looks like ok, is read and fails. */
+:root {
+  --status-ok: #2e7d32;
+  --a: x\/*;
+  --status-warn: #2e7d32;
+  --b: "*/";
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: deny pkill and killall in command position, on this Mac or sent to a host.
+cmd=$(jq -r '.tool_input.command // empty')
+[ -n "$cmd" ] || exit 0
+pos='(^|[;&|(`"'"'"']|\$\()[[:space:]]*((do|then|else|sudo|xargs|nohup|exec|env|command|time|timeout[[:space:]]+[^[:space:]]+)[[:space:]]+)*'
+printf '%s\n' "$cmd" | grep -qE "${pos}(pkill|killall)[[:space:]]+[^[:space:]]" || exit 0
+jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+  permissionDecisionReason: "pkill and killall blocked: a pattern kill can end every other agent session on this Mac. Stop only a process you started, by the PID you recorded. To read the word in a search, write it as pkil[l]."}}'

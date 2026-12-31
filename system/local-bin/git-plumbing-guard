@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook for Bash: deny git plumbing that writes commits, trees, blobs or refs.
+
+Plumbing never runs a repo's pre-commit hook, so a commit built this way skips every check in it. Denied, with any -C or -c prefix: commit-tree, mktree, write-tree,
+update-ref, hash-object -w, replace (except listing), fast-import and merge-tree in write-tree mode, which
+is its default with 2 commits. Commands inside $(...), backticks and a sh -c script are read too.
+
+A pre-push hook or a server check is the hard stop, since it reads every pushed commit however it was made. This
+guard catches the commands agents run by accident or by habit. It is not a sandbox, so a command built to
+dodge it can still run. Known limits:
+- a computed subcommand, such as `git $verb`
+- an alias defined in the same command
+- a script or program that runs git itself
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from git_words import commands, git_call, shell_script, words  # noqa: E402
+
+ALWAYS = {"commit-tree", "mktree", "write-tree", "update-ref", "fast-import"}
+REPLACE_LISTS = {"-l", "--list", "--format"}
+MERGE_TREE_VALUES = {"--merge-base", "-X", "--strategy-option"}
+WHY = ("git %s blocked: plumbing commit writes skip the repo's pre-commit hook and every check in it. "
+       "Commit normally with git commit, in a worktree made by "
+       "`git -C <repo> worktree add <absolute path> <branch>`. %s")
+INSTEAD = {
+    "update-ref": ("To move a branch use `git branch -f <branch> <commit>` or `git fetch origin <branch>:<branch>`, "
+                   "and to delete one use `git branch -D <branch>`."),
+    "merge-tree": ("To preview a merge, run `git merge --no-commit --no-ff <branch>` in a scratch worktree, then "
+                   "`git merge --abort`."),
+    "replace": ("Replace refs change what git shows but not what it pushes. List them with `git replace -l`, and "
+                "fix the history itself on a new branch."),
+    "hash-object": "To store a file, `git add` it, so its clean filter runs.",
+}
+COMMIT_INSTEAD = "To make a commit, `git add` the files and run `git commit`."
+
+
+def merge_tree_writes(args: tuple) -> bool:
+    """True unless the call is the old read-only trivial mode: a base and 2 commits, or --trivial-merge."""
+    if "--write-tree" in args or "--stdin" in args:
+        return True
+    if "--trivial-merge" in args:
+        return False
+    commits, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in MERGE_TREE_VALUES:
+            skip = True
+        elif not a.startswith("-"):
+            commits.append(a)
+    return any(a.startswith("--merge-base") for a in args) or len(commits) != 3
+
+
+def writes(sub: str, args: tuple) -> bool:
+    if sub in ALWAYS:
+        return True
+    if sub == "hash-object":
+        return "-w" in args
+    if sub == "replace":
+        return bool(args) and args[0] not in REPLACE_LISTS
+    if sub == "merge-tree":
+        return merge_tree_writes(args)
+    return False
+
+
+def check(cmd: str, depth: int = 0) -> str | None:
+    for found in commands(cmd):
+        ws = words(found.text)
+        script = shell_script(ws) if depth == 0 else None
+        if script:
+            sub = check(script, 1)
+            if sub:
+                return sub
+            continue
+        call = git_call(ws)
+        if call and writes(call.sub, call.args):
+            return call.sub
+    return None
+
+
+def main() -> int:
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    sub = check((data.get("tool_input") or {}).get("command") or "")
+    if sub:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": WHY % (sub, INSTEAD.get(sub, COMMIT_INSTEAD))}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

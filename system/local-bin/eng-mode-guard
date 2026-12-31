@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook for Bash: in a clone enrolled in eng-mode, flag a raw git merge onto the target
+branch, a raw git worktree add, and a listed heavy command run outside heavy-slot.sh.
+
+A clone is enrolled when <git common dir>/eng-mode.json is an object naming the target branch. A call's
+checkout is its -C path, else the last cd before it outside a closed subshell, else the hook's cwd; a cd to a
+variable leaves it unknown. A git call that names its repo by --git-dir, --work-tree, GIT_DIR or
+GIT_WORK_TREE passes, as does a call to merge-reviewed.sh (a --ff-only landing comes after its --check-only),
+wip-gate.sh or heavy-slot.sh, whose own git and heavy runs the hook never sees. The heavy list,
+${ENG_MODE_HEAVY_LIST:-~/.agents/eng-mode-heavy.local}, holds command prefixes, one per line with # comments.
+
+It only warns until ${ENG_MODE_GUARD_MODE:-~/.agents/eng-mode-guard.local} holds the line `mode enforce`:
+each would-be denial is allowed with a note in the agent's context and logged to ${ENG_MODE_GUARD_LOG:-
+~/.agents/eng-mode-guard-warn.log} as one JSON line with the rule and matched words, never the command. Each
+rule and checkout counts once per call. A fault, or git taking 2.5 s in all, allows the call.
+
+Threat model: it catches the merges, worktrees and heavy runs agents start by accident or by habit. It reads
+shell text, so it is not a sandbox, and a command built to dodge it can, such as a computed subcommand, an
+alias, or a script of the agent's own that runs git merge.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import safe_git  # noqa: E402
+from git_words import anchored, cd_target, git_call, heredocs, resolve, segments, shell_script, words  # noqa: E402
+
+HOME = os.path.expanduser("~")
+SCRIPTS = os.path.join(HOME, ".agents/skills/eng-mode/scripts")
+MODE_FILE = os.environ.get("ENG_MODE_GUARD_MODE") or os.path.join(HOME, ".agents/eng-mode-guard.local")
+HEAVY_LIST = os.environ.get("ENG_MODE_HEAVY_LIST") or os.path.join(HOME, ".agents/eng-mode-heavy.local")
+WARN_LOG = os.environ.get("ENG_MODE_GUARD_LOG") or os.path.join(HOME, ".agents/eng-mode-guard-warn.log")
+GIT_ENV = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+ENFORCE = re.compile(r"^\s*mode\s+enforce\s*(#.*)?$", re.M)
+GIT_BUDGET = 2.5
+REPO_NAMES = ("GIT_DIR=", "GIT_WORK_TREE=", "--git-dir", "--work-tree")
+NOT_RUNS = {"-h", "--help", "--abort", "--quit"}
+ON_TARGET = "%(checkout)s is on %(target)s, the target branch of a clone enrolled in eng-mode"
+MERGE_WITH = "`%(scripts)s/merge-reviewed.sh <repo> <branch> <review-file>`"
+WHY = {
+    "ff": ("Raw git merge --ff-only flagged: " + ON_TARGET + ". A fast-forward landing is allowed only after "
+           "`%(scripts)s/merge-reviewed.sh --check-only <repo> <branch> <review-file>` passes, which this guard "
+           "cannot see. Run that first, or land with " + MERGE_WITH + "."),
+    "merge": ("Raw git merge blocked: " + ON_TARGET + ", where work lands only through merge-reviewed.sh, which "
+              "checks the review, the report and the size first. Run " + MERGE_WITH + "."),
+    "worktree": ("Raw git worktree add blocked: %(checkout)s belongs to a clone enrolled in eng-mode, where a "
+                 "builder's branch and worktree come from wip-gate.sh, which holds the caps and claims. Run "
+                 "`%(scripts)s/wip-gate.sh launch --repo <repo> ...`, whose usage is in its header."),
+    "heavy": ("Heavy command blocked: `%(words)s` is on the heavy list %(list)s, so on this shared machine it "
+              "queues for a slot. Run `%(scripts)s/heavy-slot.sh run -- %(words)s ...`."),
+}
+WARNED = "eng-mode-guard only warns for now, so this call runs, but enforce mode will refuse it. %s"
+
+
+def split(text: str) -> list:
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def read(path: str) -> str:
+    """The file's text, or '' when it can't be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def heavy_list() -> list:
+    """The heavy list's prefixes, each a tuple of words."""
+    return [tuple(ws) for ws in (split(line.split("#", 1)[0]) for line in read(HEAVY_LIST).splitlines()) if ws]
+
+
+def heavy_hit(ws: list, prefixes: list) -> tuple | None:
+    first = ws[0] if ws else ""
+    for p in prefixes:
+        if len(ws) >= len(p) and (first == p[0] or first.endswith("/" + p[0])) and tuple(ws[1:len(p)]) == p[1:]:
+            return p
+    return None
+
+
+def aim(here: str | None, path: str | None) -> str | None:
+    """path read from here, or None when here is unknown and path does not name its own place."""
+    if here is None and not (path and anchored(path)):
+        return None
+    return resolve(here or "/", path)
+
+
+def names_repo(seg: str, args: tuple) -> bool:
+    """True when the words before args name a git repo other than by -C."""
+    toks = split(seg)
+    return any(t.startswith(REPO_NAMES) for t in toks[:len(toks) - len(args)])
+
+
+def candidates(cmd: str, here: str | None, prefixes: list, depth: int = 0) -> list:
+    """(rule, checkout, matched words) for each merge, worktree add and heavy run in cmd, in order."""
+    found, saved, git_env = [], [], False
+    for op, seg in segments(heredocs(cmd)[0]):
+        if op in ("(", "$("):
+            saved.append((here, git_env))
+        elif op == ")" and saved:
+            here, git_env = saved.pop()
+        ws = words(seg)
+        moved = cd_target(ws)
+        if moved is not None:
+            here = aim(here, moved)
+            continue
+        if (not ws or ws[0] == "export") and names_repo(seg, ()):
+            git_env = True
+            continue
+        script = shell_script(ws) if depth == 0 else None
+        if script:
+            found += candidates(script, here, prefixes, 1)
+            continue
+        call = git_call(ws)
+        if call and (git_env or names_repo(seg, call.args) or NOT_RUNS.intersection(call.args)):
+            continue
+        where = aim(here, call.target) if call else here
+        if call and call.sub == "merge":
+            found.append(("merge", where, ("git", "merge") + (("--ff-only",) if "--ff-only" in call.args else ())))
+        elif call and call.sub == "worktree" and call.args[:1] == ("add",):
+            found.append(("worktree", where, ("git", "worktree", "add")))
+        elif not call and heavy_hit(ws, prefixes):
+            found.append(("heavy", here, heavy_hit(ws, prefixes)))
+    return found
+
+
+def clone(path: str, deadline: float) -> tuple | None:
+    """(target branch, HEAD's ref) for a checkout of an enrolled clone, else None; TimeoutExpired past deadline."""
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("git", GIT_BUDGET)
+    try:
+        out = safe_git.run(path, "rev-parse", "--git-common-dir", "--symbolic-full-name", "HEAD", timeout=left,
+                           env=GIT_ENV)
+        lines = out.stdout.splitlines()
+        if out.returncode != 0 or len(lines) < 2:
+            return None
+        with open(os.path.join(path, lines[0], "eng-mode.json"), encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError):
+        return None
+    target = config.get("target") if isinstance(config, dict) else None
+    return (target, lines[1]) if isinstance(target, str) and target else None
+
+
+def flagged(cmd: str, cwd: str) -> list:
+    """(rule, checkout, matched words, reason) for each call this guard would refuse, once per rule and checkout."""
+    prefixes = heavy_list()
+    if not any(w in cmd for w in ["merge", "worktree"] + [os.path.basename(p[0]) for p in prefixes]):
+        return []
+    seen, done, out = {}, set(), []
+    deadline = time.monotonic() + GIT_BUDGET
+    for rule, checkout, matched in candidates(cmd, cwd, prefixes):
+        if not checkout or (rule, checkout) in done or not os.path.isdir(checkout):
+            continue
+        if checkout not in seen:
+            try:
+                seen[checkout] = clone(checkout, deadline)
+            except subprocess.TimeoutExpired:
+                return []
+        info = seen[checkout]
+        if info is None or (rule == "merge" and info[1] != "refs/heads/" + info[0]):
+            continue
+        done.add((rule, checkout))
+        fill = {"checkout": checkout, "target": info[0], "scripts": SCRIPTS, "words": " ".join(matched),
+                "list": HEAVY_LIST}
+        out.append((rule, checkout, matched, WHY["ff" if "--ff-only" in matched else rule] % fill))
+    return out
+
+
+def log(hits: list, session: str) -> None:
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        os.makedirs(os.path.dirname(WARN_LOG) or ".", exist_ok=True)
+        with open(WARN_LOG, "a", encoding="utf-8") as f:
+            for rule, checkout, matched, _ in hits:
+                f.write(json.dumps({"time": stamp, "rule": rule, "checkout": checkout, "session": session,
+                                    "words": list(matched)}) + "\n")
+    except OSError:
+        pass
+
+
+def decide(data: dict) -> dict | None:
+    cmd, cwd = (data.get("tool_input") or {}).get("command"), data.get("cwd") or os.getcwd()
+    hits = flagged(cmd, cwd) if isinstance(cmd, str) and isinstance(cwd, str) else []
+    if not hits:
+        return None
+    why = " ".join(h[3] for h in hits)
+    if ENFORCE.search(read(MODE_FILE)):
+        return {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why}
+    log(hits, str(data.get("session_id") or ""))
+    return {"hookEventName": "PreToolUse", "additionalContext": WARNED % why}
+
+
+def main() -> int:
+    try:
+        data = json.load(sys.stdin)
+        out = decide(data) if isinstance(data, dict) and isinstance(data.get("tool_input") or {}, dict) else None
+        if out:
+            print(json.dumps({"hookSpecificOutput": out}))
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

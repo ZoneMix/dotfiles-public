@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Runs scripts/lint.sh before each commit, so a change lands only when the lint reports 0 failures.
+# scripts/post-install.sh points this repo's core.hooksPath at .githooks.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+if ! out="$(bash "$ROOT/scripts/lint.sh" 2>&1)"; then
+  printf '%s\n' "$out" | grep -E '\[FAIL\]|^Lint:|^    ' >&2 || true
+  echo "pre-commit: scripts/lint.sh failed, so this commit stopped. Fix each [FAIL] above; each names its fix." >&2
+  exit 1
+fi

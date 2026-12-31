@@ -1,0 +1,6 @@
+/* An unquoted url() runs to its closing parenthesis, so the brace in it opens no rule and warn, which looks like ok, is read beside ok and fails. */
+:root {
+  --status-ok: #2e7d32;
+  --bg: url(a{b);
+  --status-warn: #2e7d32;
+}

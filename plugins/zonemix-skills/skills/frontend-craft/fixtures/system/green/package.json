@@ -1,0 +1,1 @@
+{ "name": "system-green", "private": true, "dependencies": { "tailwindcss": "4", "typescript": "5" } }

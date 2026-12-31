@@ -1,0 +1,3 @@
+docs: point at the run log
+
+The log is at /Users/jdoe/Documents/run/out.log for review.

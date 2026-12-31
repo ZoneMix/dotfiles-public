@@ -1,0 +1,24 @@
+{"id": "vault-over-50", "prompt": "Put every prompt over 50 words from this session in my notes.", "load": true}
+{"id": "project-prompts", "prompt": "Add this session's long prompts to project-prompts.", "load": true}
+{"id": "collect-today", "prompt": "Collect the prompts I typed today and save them to the prompts note.", "load": true}
+{"id": "harvest-robin", "prompt": "Harvest my long prompts from this session into the prompts note under Robin.", "load": true}
+{"id": "export-over-80", "prompt": "Export the prompts I sent in this session, anything over 80 words, to my notes.", "load": true}
+{"id": "mine-session", "prompt": "Mine this session for the prompts I wrote and file them in project-prompts.md.", "load": true}
+{"id": "section-stale", "prompt": "My section in the prompts note is missing everything I sent since this morning. Update it.", "load": true}
+{"id": "rerun-collection", "prompt": "Rerun the prompt collection for this session so its section is current.", "load": true}
+{"id": "other-transcript", "prompt": "Save the long prompts from the transcript of yesterday's other session to the prompts note.", "load": true}
+{"id": "omit-steps", "prompt": "Grab every prompt I typed here that runs over 100 words and put them in my notes, but leave out the steps to reproduce in the 09:00 one.", "load": true}
+{"id": "queued-too", "prompt": "Copy the prompts I queued while you were working into my prompts note too.", "load": true}
+{"id": "named-section", "prompt": "Add my prompts from this session to the shared prompts note as the project-coordinator section.", "load": true}
+{"id": "recall-earlier", "prompt": "What did I ask you to do earlier in this session?", "load": false}
+{"id": "journal-this", "prompt": "Journal this in today's daily note.", "load": false}
+{"id": "summarize-yesterday", "prompt": "Summarize what happened in yesterday's session.", "load": false}
+{"id": "save-session", "prompt": "Save this session so I can resume it tomorrow.", "load": false}
+{"id": "improve-prompt", "prompt": "Rewrite this prompt so it's clearer for the model.", "load": false}
+{"id": "export-chat", "prompt": "Export my chat messages from today to a file.", "load": false}
+{"id": "todo-review", "prompt": "Add a todo to review the prompts note next week.", "load": false}
+{"id": "list-sessions", "prompt": "List the sessions I ran this week.", "load": false}
+{"id": "handoff", "prompt": "Write a handoff to .agents/SESSION.md before I switch harnesses.", "load": false}
+{"id": "find-skill-prompt", "prompt": "Find the line in the eng-mode skill that tells agents when to commit.", "load": false}
+{"id": "aging-replies", "prompt": "Collect the chat replies that are aging and tell me who to answer.", "load": false}
+{"id": "adopt-project", "prompt": "Take over the project another agent was running, and read its records first.", "load": false}

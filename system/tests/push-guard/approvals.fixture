@@ -1,0 +1,7 @@
+# The approvals every enforce-mode case runs against: the example's lines, switched on, plus a test repo
+# that may push branches only.
+mode enforce
+ghe.example.test/team/relay push via /tmp/relay/push.sh
+ghe.example.test/example-org/* push push-main merge-main
+github.com/example-org/* push push-main merge-main
+team/widget push

@@ -1,0 +1,216 @@
+{
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 ~/.local/bin/session-checkpoint.py --mode inject --event SessionStart",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "PreCompact": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 ~/.local/bin/session-checkpoint.py --mode snapshot --harness claude --event PreCompact --nudge",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 ~/.local/bin/session-checkpoint.py --mode snapshot --harness claude --event Stop",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/prose-lint hook claude-stop",
+          "timeout": 10
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.agents/skills/eng-mode/scripts/on-stop.sh",
+          "timeout": 420
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/rex-reap stop",
+          "timeout": 10
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "Write|Edit|MultiEdit",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/prose-lint hook claude-post-tool",
+          "timeout": 10
+        }
+      ]
+    },
+    {
+      "matcher": "Skill|Read",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/skill-watch record",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/rex-reap record",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "PreToolUse": [
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/no-heredoc-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/inline-edit-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/git-identity-guard",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/pkill-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/ardia-open-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/browser-open-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/push-guard",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/stash-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/cd-git-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/eng-mode-guard",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/commit-guard",
+          "timeout": 10
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/git-plumbing-guard",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "matcher": "Bash|Read",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/secret-read-guard",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "matcher": "CronCreate",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/cron-utc-guard",
+          "timeout": 5
+        }
+      ]
+    },
+    {
+      "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/approvals-guard",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "~/.local/bin/skill-watch check",
+          "timeout": 5
+        },
+        {
+          "type": "command",
+          "command": "~/.local/bin/prose-lint hook claude-prompt",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}

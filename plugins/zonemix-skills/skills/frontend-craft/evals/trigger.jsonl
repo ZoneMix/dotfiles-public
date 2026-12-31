@@ -1,0 +1,24 @@
+{"id": "build-page", "prompt": "Build the settings page for the operator app in React and Tailwind.", "load": true}
+{"id": "deslop-screen", "prompt": "Deslop the findings screen in web/, it looks AI-made.", "load": true}
+{"id": "review-component", "prompt": "Review this card component's markup and CSS before I merge it.", "load": true}
+{"id": "check-rules", "prompt": "Check the dashboard against my UI rules and list everything that fails. Do not change anything.", "load": true}
+{"id": "deck-html", "prompt": "Build the HTML slide deck for the telemetry talk.", "load": true}
+{"id": "spacing-off-scale", "prompt": "Find the one-off spacing values in the web app and put them on the scale.", "load": true}
+{"id": "new-design", "prompt": "Make a new design candidate for the summary view from the typed API.", "load": true}
+{"id": "contrast-fix", "prompt": "Some labels are hard to read on the dark surface, fix their contrast.", "load": true}
+{"id": "ui-audit-plan", "prompt": "Survey the whole app's UI and write me a prioritized improvement plan for other agents.", "load": true}
+{"id": "design-drift", "prompt": "Has the billing area drifted from our design system? Tell me where, with evidence.", "load": true}
+{"id": "start-design-system", "prompt": "Set up a design system in this React app that agents will actually follow, with tokens and lint.", "load": true}
+{"id": "component-rules", "prompt": "Write down when to use our Popover and when to use a Dialog, so agents stop mixing them up.", "load": true}
+{"id": "chart-only", "prompt": "Plot spend per day as a line chart for the weekly report.", "load": false}
+{"id": "animation-only", "prompt": "Add a spring animation to the drawer when it opens.", "load": false}
+{"id": "swiftui", "prompt": "Add a sidebar to the SwiftUI macOS app.", "load": false}
+{"id": "pr-body", "prompt": "Write the PR description for the frontend refactor branch.", "load": false}
+{"id": "web-pentest", "prompt": "Test the web app's login form for XSS and CSRF.", "load": false}
+{"id": "api-endpoint", "prompt": "Add a REST endpoint that returns the findings list as JSON.", "load": false}
+{"id": "css-build-error", "prompt": "The Vite build fails with a PostCSS error, fix the build.", "load": false}
+{"id": "chat-update", "prompt": "Draft the end-of-day chat update about the UI work.", "load": false}
+{"id": "layout-shift-video", "prompt": "Record before and after videos of every layout shift fix on load.", "load": false}
+{"id": "excel-tracker", "prompt": "Colour the status column in the shared Excel tracker.", "load": false}
+{"id": "taste-votes", "prompt": "Summarize the owner's design votes from answers.jsonl.", "load": false}
+{"id": "auth-tokens", "prompt": "Rotate the API tokens and move them out of the config file.", "load": false}

@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# gh shim: before an issue, PR or comment write, or a gh api call with a body or title field (-f, -F, or the
+# top-level body and title of a JSON --input file or stdin), lints the
+# body with prose-lint (github-body profile) and the title with its plaintext rules, and stops the write
+# when a rule fails. Every other gh call goes straight to the real gh. Titles keep each repo's own
+# convention, so only the plaintext rules (personal paths, account and key ids, credentials) read them.
+# PROSE_LINT=off skips the prose rules for one call; the plaintext rules still run, because
+# those values never belong on a plaintext surface.
+set -euo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+# Prints the first gh on PATH that is not this shim.
+real_gh() {
+  local dir
+  while IFS= read -r dir; do
+    [[ -n "$dir" && -f "$dir/gh" && -x "$dir/gh" ]] || continue
+    [[ "$(cd "$dir" 2>/dev/null && pwd -P)" == "$SELF_DIR" ]] && continue
+    printf '%s\n' "$dir/gh"
+    return 0
+  done < <(printf '%s\n' "$PATH" | tr ':' '\n')
+  return 1
+}
+
+REAL="$(real_gh)" || { echo "gh shim: no real gh found on PATH" >&2; exit 127; }
+
+writes_body() {
+  case "${1:-} ${2:-}" in
+    "issue create" | "issue edit" | "issue comment" | "pr create" | "pr edit" | "pr comment" | "pr review") return 0 ;;
+  esac
+  [[ "${1:-}" == api ]]
+}
+
+if ! writes_body "$@"; then exec "$REAL" "$@"; fi
+
+LINT="$SELF_DIR/prose-lint"
+[[ -x "$LINT" ]] || LINT="$(command -v prose-lint || true)"
+[[ -n "$LINT" ]] || exec "$REAL" "$@"
+
+body="" body_file="" has_body=0 title="" has_title=0 input_file=""
+
+# Records an api field: body or title, with -F key=@file reading the file ("@-" is stdin).
+api_field() {
+  local key="${1%%=*}" value="${1#*=}" typed="$2"
+  [[ "$1" == *=* ]] || return 0
+  if [[ "$typed" == 1 && "$value" == @* ]]; then
+    case "$key" in body) body_file="${value#@}" has_body=1 ;; esac
+    return 0
+  fi
+  case "$key" in
+    body) body="$value" has_body=1 ;;
+    title) title="$value" has_title=1 ;;
+  esac
+}
+
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+  a="${args[$i]}"
+  next="${args[$((i + 1))]:-}"
+  if [[ "${args[0]}" == api ]]; then
+    case "$a" in
+      -f | --raw-field) api_field "$next" 0 ;;
+      -F | --field) api_field "$next" 1 ;;
+      --raw-field=*) api_field "${a#--raw-field=}" 0 ;;
+      --field=*) api_field "${a#--field=}" 1 ;;
+      --input) input_file="$next" ;;
+      --input=*) input_file="${a#--input=}" ;;
+    esac
+    continue
+  fi
+  case "$a" in
+    -b | --body) body="$next" has_body=1 ;;
+    --body=*) body="${a#--body=}" has_body=1 ;;
+    -F | --body-file) body_file="$next" has_body=1 ;;
+    --body-file=*) body_file="${a#--body-file=}" has_body=1 ;;
+    -t | --title) title="$next" has_title=1 ;;
+    --title=*) title="${a#--title=}" has_title=1 ;;
+  esac
+done
+[[ "$has_body" -eq 1 || "$has_title" -eq 1 || -n "$input_file" ]] || exec "$REAL" "$@"
+
+stdin_copy=""
+run_real() {
+  [[ -n "$stdin_copy" ]] || exec "$REAL" "$@"
+  local status=0
+  "$REAL" "$@" < "$stdin_copy" || status=$?
+  rm -f "$stdin_copy"
+  exit "$status"
+}
+if [[ "$body_file" == "-" || "$input_file" == "-" ]]; then
+  stdin_copy="$(mktemp "${TMPDIR:-/tmp}/gh-body.XXXXXX")"
+  cat > "$stdin_copy"
+  [[ "$body_file" != "-" ]] || body_file="$stdin_copy"
+  [[ "$input_file" != "-" ]] || input_file="$stdin_copy"
+fi
+if [[ -n "$body_file" ]]; then
+  [[ -r "$body_file" ]] || run_real "$@"  # gh reports the missing file itself
+  body="$(cat "$body_file")"
+fi
+
+input_field() {
+  jq -e --arg k "$1" 'type == "object" and (.[$k] | type) == "string"' "$input_file" > /dev/null 2>&1 || return 0
+  local value
+  value="$(jq -r --arg k "$1" '.[$k]' "$input_file")"
+  case "$1" in
+    body) body="${body:+$body$'\n\n'}$value" has_body=1 ;;
+    title) title="${title:+$title$'\n'}$value" has_title=1 ;;
+  esac
+}
+if [[ -n "$input_file" && -r "$input_file" ]]; then
+  command -v jq > /dev/null || { echo "gh shim: jq is needed to check the body and title in --input; install it and run this again" >&2; [[ -z "$stdin_copy" ]] || rm -f "$stdin_copy"; exit 1; }
+  input_field body
+  input_field title
+fi
+[[ "$has_body" -eq 1 || "$has_title" -eq 1 ]] || run_real "$@"
+
+profile=github-body
+[[ "${PROSE_LINT:-}" != off ]] || profile=plaintext
+
+# Lints $2 as $1 with profile $3; prints the findings and returns prose-lint's exit code.
+lint_part() {
+  printf '%s\n' "$2" | "$LINT" --profile "$3" --name "$1" 2>/dev/null
+}
+
+rc=0 out=""
+if [[ "$has_body" -eq 1 ]]; then out="$(lint_part body "$body" "$profile")" || rc=$?; fi
+if [[ "$has_title" -eq 1 ]]; then
+  title_rc=0
+  title_out="$(lint_part title "$title" plaintext)" || title_rc=$?
+  out="$(printf '%s\n%s' "$title_out" "$out" | sed '/^$/d')"
+  [[ "$title_rc" -le "$rc" ]] || rc="$title_rc"
+fi
+if [[ "$rc" -eq 1 ]]; then
+  printf 'gh: prose-lint stopped this write. Fix each line below and run it again (PROSE_LINT=off skips only the prose rules):\n%s\n' "$out" >&2
+  [[ -z "$stdin_copy" ]] || rm -f "$stdin_copy"
+  exit 1
+fi
+if [[ -n "$out" && "$rc" -eq 0 ]]; then printf 'gh: prose-lint warnings:\n%s\n' "$out" >&2; fi
+run_real "$@"
