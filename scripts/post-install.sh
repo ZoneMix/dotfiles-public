@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+DOTFILES="${DOTFILES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
 clone_if_missing() {
   local url="$1" dest="$2" marker="$3"
   if [[ -f "$marker" ]] || [[ -d "$dest/.git" ]]; then
@@ -68,7 +70,7 @@ else
 fi
 
 mkdir -p "$HOME/.local/bin"
-for script in cpu_percentage.sh batt.sh; do
+for script in cpu_percentage.sh mem_percentage.sh batt.sh; do
   src="$DOTFILES/scripts/$script"
   dest="$HOME/.local/bin/$script"
   if [[ -f "$src" ]] && ! cmp -s "$src" "$dest" 2>/dev/null; then
@@ -86,22 +88,40 @@ else
 fi
 
 
+# Registers zonemix-skills on every install.
+source "$DOTFILES/scripts/configure-claude-plugins.sh"
+# Points Pi and Codex at the live skill folders and drops dead links and Codex's stale cached copy.
+bash "$DOTFILES/scripts/configure-skill-links.sh" || echo "  [WARN] skill links not configured; rerun scripts/configure-skill-links.sh"
 
-if [[ ! -f "$HOME/.profile.local" && -f "$DOTFILES/templates/profile.template" ]]; then
-  cp "$DOTFILES/templates/profile.template" "$HOME/.profile.local"
-  echo "  Created ~/.profile.local from template — add your own secrets there."
+# Runs scripts/lint.sh before each commit to this repo, through the tracked .githooks/pre-commit.
+if [[ -z "$(git -C "$DOTFILES" config --local core.hooksPath || true)" ]]; then
+  git -C "$DOTFILES" config --local core.hooksPath .githooks
+  echo "  Set core.hooksPath to .githooks, so scripts/lint.sh runs before each commit."
 fi
 
+# Each template in templates/ is copied once, to the file it stands in for, and never over an
+# existing file. A new template needs a line here; scripts/lint.sh fails until it has one.
+TEMPLATE_TARGETS=(
+  "profile.template|.profile.local"
+)
+for entry in "${TEMPLATE_TARGETS[@]}"; do
+  src="$DOTFILES/templates/${entry%%|*}"
+  dst="$HOME/${entry#*|}"
+  if [[ -f "$src" && ! -e "$dst" ]]; then
+    mkdir -p "$(dirname "$dst")"
+    cp "$src" "$dst"
+    chmod 600 "$dst"
+    echo "  Created ${dst/#$HOME/~} from its template; add your own secrets there."
+  fi
+done
 
-
+disabled_services="$(launchctl print-disabled "gui/$(id -u)" 2>/dev/null || true)"
 for svc in yabai skhd; do
-  if command -v "$svc" &>/dev/null; then
-    if ! brew services info "$svc" 2>/dev/null | grep -q "Running: true"; then
-      echo "  Starting $svc service..."
-      "$svc" --start-service 2>/dev/null || true
-    else
-      echo "  $svc service already running."
-    fi
+  if grep -qE "\.$svc\" => (disabled|true)" <<< "$disabled_services"; then
+    echo "  Leaving $svc stopped, since it is disabled in launchd."
+  elif command -v "$svc" &>/dev/null; then
+    echo "  Starting $svc service..."
+    "$svc" --start-service 2>/dev/null || true
   fi
 done
 
