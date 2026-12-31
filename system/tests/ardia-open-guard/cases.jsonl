@@ -1,0 +1,32 @@
+{"expect": "deny", "why": "bare open under timeout", "command": "timeout 60 ardia browse open \"https://example.com/search?q=x\" >/dev/null 2>&1"}
+{"expect": "deny", "why": "a script's bare open", "command": "ardia browse open \"https://example.com/settings\" >/dev/null 2>&1 || rc=$?"}
+{"expect": "deny", "why": "named session with no tab into Robin's window", "command": "ardia browse --session s1 open about:blank"}
+{"expect": "deny", "why": "open from a session bound to its ardia-tab tab", "command": "ardia browse --session s1 open \"about:blank#x\""}
+{"expect": "deny", "why": "tab new into Robin's window", "command": "ardia browse --session s1 tab new about:blank"}
+{"expect": "deny", "why": "open with --profile", "command": "ardia browse open --profile \"Agents\" about:blank"}
+{"expect": "deny", "why": "goto alias inside command substitution", "command": "out=$(ardia browse --session s goto https://example.com)"}
+{"expect": "deny", "why": "open after another command on the same line", "command": "cd /tmp && ardia browse --json open https://example.com --read"}
+{"expect": "deny", "why": "open on a later line of a multi-line command", "command": "echo start\nardia browse visit https://example.com"}
+{"expect": "allow", "why": "ardia-tab opens in the profile's agent window", "command": "ardia-tab p-example0000-1a https://example.com"}
+{"expect": "allow", "why": "binding a session to its own tab", "command": "ardia browse --session s tab tab-example0000-p1"}
+{"expect": "allow", "why": "loading a page in an own tab by id", "command": "ardia call tabs.navigate -p tab=tab-example0000-p1 -p url=https://example.com/"}
+{"expect": "allow", "why": "a page command in the session's tab", "command": "ardia browse --session s eval 'document.title'"}
+{"expect": "allow", "why": "searching for the pattern is not running it", "command": "grep -rn \"ardia browse open\" /tmp/scripts"}
+{"expect": "allow", "why": "reading the open help", "command": "ardia browse open --help"}
+{"expect": "allow", "why": "a commit message that names the pattern", "command": "git commit -m \"fix: drop ardia browse open from the cookie script\""}
+{"expect": "allow", "why": "no command", "command": ""}
+{"expect":"deny","why":"raw windows.create in Robin's main profile, a new window per open","command":"ardia call windows.create -p profile=default -p url=https://example.com/issues/1/details --json | jq -c ."}
+{"expect":"deny","why":"raw windows.create for a test profile","command":"ardia call windows.create -p profile=p-example0000-1b -p url=https://example.com/app/home --json 2>&1 | jq -c '{window: .window}'"}
+{"expect":"deny","why":"raw profiles.create for a test identity","command":"L=out/writing; ardia call profiles.create -p name=test-profile -p color=neutral 2>&1 | tee $L/profile-create.out; date -u +%FT%TZ"}
+{"expect":"deny","why":"raw profiles.create with JSON params sharing Robin's data","command":"ardia call profiles.create --json --params '{\"name\": \"Test agents\", \"shareDataWith\": \"default\"}'"}
+{"expect":"deny","why":"profiles.create after a global option","command":"ardia call --json profiles.create -p name=x"}
+{"expect":"deny","why":"windows.create inside command substitution","command":"win=$(ardia call windows.create -p profile=p-example0000-1a --json | jq -r .window.id)"}
+{"expect":"allow","why":"ardia-profile is the supported way to get a profile","command":"ardia-profile my-project"}
+{"expect":"allow","why":"ardia-profile makes an isolated test profile","command":"ardia-profile my-project --isolated --reason \"guest test identity\" --name isolated-guest-1216"}
+{"expect":"allow","why":"reading the profiles.create help","command":"ardia call profiles.create --help 2>&1 | head -30"}
+{"expect":"allow","why":"reading the windows.create method docs","command":"ardia methods windows.create 2>&1 | head -20"}
+{"expect":"allow","why":"listing profiles","command":"ardia call profiles.list --json | jq -r '.[].id'"}
+{"expect":"allow","why":"reading a window's geometry","command":"ardia call windows.geometry -p window=w-x --json"}
+{"expect":"allow","why":"searching for the pattern is not running it","command":"grep -rn 'profiles.create' /tmp/scripts"}
+{"expect":"deny","why":"the study-vendor-docs crawl step, a window per study","command":"cd /tmp/study\nardia browse window new https://docs.example.com/start"}
+{"expect":"allow","why":"listing windows","command":"ardia browse window list"}

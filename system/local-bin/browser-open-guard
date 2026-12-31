@@ -1,0 +1,17 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: deny `open -a <browser>` and a browser binary run by path, in command
+# position. Global AGENTS.md says agents open pages with agent-open-url or ardia-tab, never with `open -a` or a
+# browser binary, so no window lands on the owner's main display or takes their focus. scripts/lint.sh refuses the
+# same launches in repo files; this guard covers a command an agent types.
+cmd=$(jq -r '.tool_input.command // empty')
+[ -n "$cmd" ] || exit 0
+printf '%s\n' "$cmd" | grep -qE '(^|[;&|[:space:]])git[^;&|]*[[:space:]]commit[[:space:]]' && exit 0
+lead='(^|[;&|({`]|\$\()[[:space:]]*((do|then|else|sudo|nohup|exec|env|command|time|timeout[[:space:]]+[^[:space:]]+)[[:space:]]+)*'
+browser='"?(Google Chrome|Google Chrome Canary|Chromium|Safari|Firefox|Microsoft Edge|Brave Browser|Arc|Ardia)'
+launch="${lead}open([[:space:]]+-[A-Za-z]+)*[[:space:]]+-[A-Za-z]*a[A-Za-z]*[[:space:]]+${browser}"
+binary="${lead}[\"']?/Applications/[^;&|]*\\.app/Contents/MacOS/[^/[:space:]\"']"
+if printf '%s\n' "$cmd" | grep -qE "$launch|$binary"; then
+  jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason:
+    "Blocked a direct browser launch: global AGENTS.md (CLI and Rex section) says open pages with `agent-open-url [-a <app>] <url>`, never with `open -a` or a browser binary, because those open on the owner'"'"'s main display and take their focus. Use `agent-open-url [-a <app>] <url>`, or `ardia-tab <project> <url>` for Ardia, which open on the agent display in the background. Launch Playwright browsers with `$(agent-display chrome-args)`."}}'
+fi
+exit 0

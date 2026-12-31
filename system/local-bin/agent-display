@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# The display agent windows open on (set AGENT_DISPLAY_UUID to its UUID), so openers place windows there at creation.
+#   agent-display uuid               the target display's UUID, from AGENT_DISPLAY_UUID
+#   agent-display index              its yabai display index
+#   agent-display frame              its frame as "x y w h" in yabai points (top-left origin)
+#   agent-display window-frame       the frame for one new agent window inside it, "x y w h"
+#   agent-display chrome-args        --window-position and --window-size for that frame
+#   agent-display chrome-prefs DIR   write that frame into DIR/Default/Preferences, so a Chrome started on DIR opens there
+#   agent-display mouse-on           exit 0 when the mouse pointer is on the target display
+#   agent-display agent-apps         the app-name regex of agent-only browsers (Playwright's Chrome for Testing,
+#                                    Chromium), for yabairc rules that float them and signals that park them
+# Exit codes: 2 target display not set or not connected, 64 usage.
+set -euo pipefail
+UUID=${AGENT_DISPLAY_UUID:-}
+AGENT_ONLY_APPS='^(Google Chrome for Testing|Chromium)$'
+WIN_W=1600
+WIN_H=1100
+INSET=100
+
+display_json() {
+  local d
+  [ -n "$UUID" ] || { echo "agent-display: AGENT_DISPLAY_UUID is not set; pick a uuid from: yabai -m query --displays | jq '.[] | {index, uuid}', and export it in ~/.zshenv.local" >&2; exit 2; }
+  d=$(yabai -m query --displays | jq -c --arg u "$UUID" '.[] | select(.uuid == $u)')
+  [ -n "$d" ] || { echo "agent-display: target display $UUID is not connected" >&2; exit 2; }
+  echo "$d"
+}
+
+display_frame() {
+  display_json | jq -r '.frame | [.x, .y, .w, .h] | map(floor) | join(" ")'
+}
+
+window_frame() {
+  display_json | jq -r --argjson w "$WIN_W" --argjson h "$WIN_H" --argjson i "$INSET" '.frame
+    | [(.x + $i), (.y + $i), ([$w, .w - 2 * $i] | min), ([$h, .h - 2 * $i] | min)] | map(floor) | join(" ")'
+}
+
+chrome_prefs() {
+  local dir=$1 x y w h fx fy fw fh prefs tmp win disp
+  win=$(window_frame)
+  disp=$(display_frame)
+  read -r x y w h <<< "$win"
+  read -r fx fy fw fh <<< "$disp"
+  mkdir -p "$dir/Default"
+  prefs="$dir/Default/Preferences"
+  [ -s "$prefs" ] || echo '{}' > "$prefs"
+  tmp=$(mktemp "$dir/Default/.prefs.XXXXXX")
+  jq --argjson x "$x" --argjson y "$y" --argjson w "$w" --argjson h "$h" \
+     --argjson fx "$fx" --argjson fy "$fy" --argjson fw "$fw" --argjson fh "$fh" \
+     '.browser.window_placement = {left: $x, top: $y, right: ($x + $w), bottom: ($y + $h), maximized: false,
+       work_area_left: $fx, work_area_top: $fy, work_area_right: ($fx + $fw), work_area_bottom: ($fy + $fh)}' \
+     "$prefs" > "$tmp"
+  mv "$tmp" "$prefs"
+}
+
+case "${1:-}" in
+  uuid) echo "$UUID" ;;
+  agent-apps) echo "$AGENT_ONLY_APPS" ;;
+  index) display_json | jq -r '.index' ;;
+  frame) display_frame ;;
+  window-frame) window_frame ;;
+  chrome-args)
+    win=$(window_frame)
+    read -r x y w h <<< "$win"
+    echo "--window-position=$x,$y --window-size=$w,$h" ;;
+  chrome-prefs)
+    [ -n "${2:-}" ] || { echo "usage: agent-display chrome-prefs DIR" >&2; exit 64; }
+    chrome_prefs "$2" ;;
+  mouse-on)
+    [ "$(yabai -m query --displays --display mouse | jq -r '.uuid')" = "$UUID" ] ;;
+  *) sed -n '2,13p' "$0" >&2; exit 64 ;;
+esac

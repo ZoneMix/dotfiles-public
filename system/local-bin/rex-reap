@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# rex-reap: close the Rex sessions agents leave behind. Rex keeps a session open, with no tabs, after its
+# last command exits, so a finished job's session stays until something closes it.
+#   rex-reap sweep    launchd job: closes every empty session labelled job-*, or whose id an agent or a job runner
+#                     recorded. An agent often renames its session, so the id decides, not only the label.
+#   rex-reap record   PostToolUse hook: records the sessions a `rex new` call in this agent's shell made
+#   rex-reap stop     Stop hook: closes this agent's empty sessions, and once each, names those still running
+# Claude Code runs both hooks from ~/.claude/settings.json, which Grok reads too. A session that has a tab is
+# never closed, and neither is one that nothing recorded and that is not labelled job-*. A headless run is
+# never held open. Every fault exits 0, so a hook never blocks a session.
+set -euo pipefail
+
+STATE="${REX_REAP_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/rex-reap}"
+JOBS="${REX_REAP_JOBS:-$HOME/.local/state/agent-jobs}"
+REX="${REX_REAP_BIN:-$HOME/.local/bin/rex}"
+SETTLE_SECONDS=60
+RECORD_WINDOW_MS=600000
+KEEP_DAYS=14
+ID_RE='session:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+
+sessions() { "$REX" ls --json --autostart=false 2>/dev/null | jq -r '.sessions[]? | [.session_id, .label] | @tsv'; }
+
+is_empty() {
+  "$REX" session inspect "$1" --json --autostart=false 2>/dev/null |
+    jq -e --arg id "$1" '.session_id == $id and ((.windows // []) | length) == 0' > /dev/null
+}
+
+# Session ids are version 7 UUIDs, whose first 48 bits are the creation time in milliseconds.
+created_ms() {
+  local hex="${1#session:}"
+  hex="${hex//-/}"
+  printf '%s' "$((16#${hex:0:12}))"
+}
+
+close_session() {
+  "$REX" kill "$1" --autostart=false > /dev/null 2>&1 || return 0
+  mkdir -p "$STATE"
+  printf '%s closed %s %s (%s)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$2" "$3" >> "$STATE/closed.log"
+}
+
+# True when an agent's record hook or a job runner wrote this id down as a session it started.
+recorded() {
+  grep -rqsxF "$1" "$STATE/agents" || grep -qsxF "$1" "$JOBS"/*.session_id
+}
+
+sweep() {
+  local id label now
+  now="$(date +%s)"
+  while IFS=$'\t' read -r id label; do
+    [[ "$id" =~ ^$ID_RE$ ]] || continue
+    [[ "$label" == job-* ]] || recorded "$id" || continue
+    ((now - $(created_ms "$id") / 1000 >= SETTLE_SECONDS)) || continue
+    if is_empty "$id"; then close_session "$id" "$label" sweep; fi
+  done < <(sessions)
+  if [[ -d "$STATE/agents" ]]; then find "$STATE/agents" -type f -mtime "+$KEEP_DAYS" -delete; fi
+}
+
+agent_file() {
+  local agent
+  agent="$(jq -r '.session_id // .sessionId // empty' <<< "$1")"
+  [[ "$agent" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+  printf '%s' "$STATE/agents/$agent"
+}
+
+record() {
+  local input="$1" file cmd reply window id label
+  [[ "$input" == *rex*new* ]] || return 0
+  file="$(agent_file "$input")" || return 0
+  cmd="$(jq -r '(.tool_input // .toolInput).command // empty' <<< "$input")"
+  [[ "$cmd" =~ (^|[^A-Za-z0-9_-])rex([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+(session[[:space:]]+)?new([^A-Za-z0-9_-]|$) ]] || return 0
+  reply="$(jq -r '(.tool_response // .toolResult // "") | tostring' <<< "$input")"
+  window="$(jq -r --argjson most "$RECORD_WINDOW_MS" '((.duration_ms // $most) | floor) + 5000' <<< "$input")"
+  while IFS=$'\t' read -r id label; do
+    [[ "$id" =~ ^$ID_RE$ ]] || continue
+    (($(date +%s) * 1000 - $(created_ms "$id") <= window)) || continue
+    [[ "$reply" == *"$id"* || (-n "$label" && "$cmd" == *"$label"*) ]] || continue
+    mkdir -p "$STATE/agents"
+    grep -qxF "$id" "$file" 2>/dev/null || printf '%s\n' "$id" >> "$file"
+  done < <(sessions)
+}
+
+headless() { [[ "${CLAUDE_CODE_ENTRYPOINT:-}" == sdk-* || -n "${GROK_HOOK_PROBE:-}" ]]; }
+
+stop() {
+  local input="$1" file id label left="" names=""
+  file="$(agent_file "$input")" || return 0
+  [[ -s "$file" ]] || return 0
+  while IFS=$'\t' read -r id label; do
+    grep -qxF "$id" "$file" || continue
+    if is_empty "$id"; then
+      close_session "$id" "$label" stop
+      continue
+    fi
+    grep -qxF "$id" "$file.named" 2>/dev/null || { left="$left$id"$'\n'; names="$names $label ($id),"; }
+  done < <(sessions)
+  if [[ -z "$left" ]] || headless; then return 0; fi
+  printf '%s' "$left" >> "$file.named"
+  jq -n --arg names "${names%,}" '{decision: "block", reason: ("You started these Rex sessions and they are still open:"
+    + $names + ". For each one whose work is done, run `rex kill <session id>`. Leave one open only when its program must keep running or the user has to act in it, and say so. Then give your final reply again. You are asked once per session.")}'
+}
+
+main() {
+  command -v jq > /dev/null && [[ -x "$REX" ]] || return 0
+  case "${1:-}" in
+    sweep) sweep ;;
+    record) record "$(cat)" ;;
+    stop) stop "$(cat)" ;;
+    *) echo "usage: rex-reap sweep | record | stop" >&2 ;;
+  esac
+}
+
+main "$@" || true

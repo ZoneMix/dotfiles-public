@@ -1,0 +1,65 @@
+{"expect": "deny", "why": "past command: sed -i with an empty BSD suffix after cd", "command": "cd src && sed -i '' -e 's|old|new|' app.py"}
+{"expect": "deny", "why": "past command: sed -i deleting lines after cd", "command": "cd src && sed -i '' '/old/d' app.py"}
+{"expect": "deny", "why": "past command: perl -0pi slurping a file after cd", "command": "cd src && perl -0pi -e 's/old/new/' app.py"}
+{"expect": "deny", "why": "past command: perl -ni dropping lines", "command": "cd src && perl -ni -e 'print unless /old/' app.py"}
+{"expect": "deny", "why": "past command: perl -pi after a variable set with &&", "command": "cd src && F=src/app.py && perl -pi -e 's/^(old)/new/' \"$F\""}
+{"expect": "deny", "why": "past command: perl -pi on its own line after set -e", "command": "cd src && set -e\nperl -pi -e 's/old/new/' src/app.py\nperl -pi -e 's/a/b/' src/lib.py"}
+{"expect": "deny", "why": "past command: perl -0pi inside a for loop", "command": "cd src && set -e\nfor f in a b; do perl -0pi -e 's/old/new/' \"src/$f.py\"; done"}
+{"expect": "deny", "why": "past command: sed -i behind an environment assignment", "command": "f=src/app.py sed -i '' '$ d' \"$f\""}
+{"expect": "deny", "why": "past command: sed -i after a run of assignments", "command": "W=/tmp/wt; R=$W/src; sed -i '' '4s#old#new#' \"$R/app.py\""}
+{"expect": "deny", "why": "GNU sed -i with no suffix", "command": "sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i with a joined backup suffix", "command": "sed -i.bak 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed with -E and -i joined", "command": "sed -Ei 's/(old)/new/' src/app.py"}
+{"expect": "deny", "why": "sed with -n and -i joined", "command": "sed -ni '/old/p' src/app.py"}
+{"expect": "deny", "why": "sed with -i after another flag", "command": "sed -E -i '' 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed --in-place", "command": "sed --in-place 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "gsed -i", "command": "gsed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed by full path", "command": "/usr/bin/sed -i '' 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i through xargs", "command": "git ls-files '*.py' | xargs sed -i '' 's/old/new/'"}
+{"expect": "deny", "why": "sed -i through xargs with a flag", "command": "find src -name '*.py' -print0 | xargs -0 sed -i 's/old/new/'"}
+{"expect": "deny", "why": "sed -i through find -exec", "command": "find src -name '*.py' -exec sed -i '' 's/old/new/' {} +"}
+{"expect": "deny", "why": "sed -i under sudo", "command": "sudo sed -i 's/old/new/' /etc/app.conf"}
+{"expect": "deny", "why": "sed -i under env", "command": "env LC_ALL=C sed -i '' 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i under command", "command": "command sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i in a subshell after ||", "command": "test -f src/app.py || (cd src && sed -i 's/old/new/' app.py)"}
+{"expect": "deny", "why": "perl -i then -pe", "command": "perl -i -pe 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "perl -i with a backup suffix", "command": "perl -i.bak -pe 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "perl -0777 then -pi", "command": "perl -0777 -pi -e 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "perl -p -i -e as separate flags", "command": "perl -p -i -e 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "perl -lpi after a pipe", "command": "git ls-files | xargs perl -lpi -e 's/old/new/'"}
+{"expect": "allow", "why": "sed printing a range to stdout", "command": "sed -n '1,20p' src/app.py"}
+{"expect": "allow", "why": "sed substituting into a new file", "command": "sed 's/old/new/' src/app.py > /tmp/app.py"}
+{"expect": "allow", "why": "sed -E to stdout in a pipe", "command": "git log --oneline | sed -E 's/^([0-9a-f]+) .*/\\1/'"}
+{"expect": "allow", "why": "sed whose script holds -i", "command": "sed -n '/ -i /p' src/app.py"}
+{"expect": "allow", "why": "perl printing matching lines", "command": "perl -ne 'print if /old/' src/app.py"}
+{"expect": "allow", "why": "perl with a module whose name holds an i", "command": "perl -MList::Util=sum -e 'print sum(1, 2)'"}
+{"expect": "allow", "why": "perl with an include dir", "command": "perl -Ilib tools/report.pl"}
+{"expect": "allow", "why": "a reviewed script that runs sed -i inside", "command": "bash tools/bulk-rename.sh src"}
+{"expect": "allow", "why": "a commit message that names sed -i", "command": "git commit -m \"fix: stop using sed -i; perl -pi too\" -- src/app.py"}
+{"expect": "allow", "why": "a commit message with the words after a parenthesis", "command": "git commit -m 'docs: ban (sed -i) edits' -- README.md"}
+{"expect": "allow", "why": "a multi-line commit message whose line starts with the words", "command": "git commit -m \"docs: note the rule\n\nsed -i and perl -pi are blocked now\" -- README.md"}
+{"expect": "allow", "why": "a search for the words", "command": "grep -rn 'sed -i' src"}
+{"expect": "allow", "why": "an rg search for perl -pi", "command": "rg -n \"perl -pi\" ."}
+{"expect": "allow", "why": "an echo of the words", "command": "echo \"never run sed -i here\""}
+{"expect": "allow", "why": "an unquoted echo of the words", "command": "echo use the Edit tool, not sed -i"}
+{"expect": "allow", "why": "grep -i whose pattern is sed", "command": "grep -i sed src/notes.md"}
+{"expect": "allow", "why": "ls -i of a file named sed", "command": "ls -i sed"}
+{"expect": "allow", "why": "git log searching for the words", "command": "git log --grep 'perl -i' --oneline"}
+{"expect": "allow", "why": "empty hook input", "stdin": ""}
+{"expect": "allow", "why": "hook input that is not JSON", "stdin": "not json"}
+{"expect": "allow", "why": "ls -i after a sed that prints, so a word between sed and -i ends the run of flags", "command": "sed -n 1p src/app.py; ls -i src"}
+{"expect": "allow", "why": "perl running a script file whose own argument is -i", "command": "perl tools/report.pl -i input.txt"}
+{"expect": "allow", "why": "a commit message holding an escaped quote", "command": "git commit -m \"say \\\"x; sed -i is gone\" -- a.md"}
+{"expect": "allow", "why": "a shell comment that names sed -i after a semicolon", "command": "ls # list; sed -i would be wrong here"}
+{"expect": "deny", "why": "sed -i on the line after a comment", "command": "# tidy the file\nsed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i under nice", "command": "nice sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i under caffeinate with a flag", "command": "caffeinate -i sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i under stdbuf with a flag", "command": "stdbuf -oL sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i as an if condition", "command": "if sed -i 's/old/new/' src/app.py; then echo ok; fi"}
+{"expect": "deny", "why": "perl -pi as a while condition", "command": "while perl -pi -e 's/old/new/' src/app.py; do break; done"}
+{"expect": "deny", "why": "sed -i as an until condition", "command": "until sed -i 's/old/new/' src/app.py; do sleep 1; done"}
+{"expect": "deny", "why": "sed -i through fd -x", "command": "fd -e py -x sed -i 's/old/new/'"}
+{"expect": "deny", "why": "sed -i through fd --exec", "command": "fd -e py --exec sed -i 's/old/new/'"}
+{"expect": "deny", "why": "sed -i after a # inside a word, which starts no comment", "command": "echo ${#files[@]}; sed -i 's/old/new/' src/app.py"}
+{"expect": "deny", "why": "sed -i under nice with a flag that takes a separate value", "command": "nice -n 10 sed -i 's/old/new/' src/app.py"}
+{"expect": "allow", "why": "sed printing under nice with a flag that takes a separate value", "command": "nice -n 10 sed -n 1p src/app.py"}

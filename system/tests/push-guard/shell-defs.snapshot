@@ -1,0 +1,22 @@
+alias -- ...=../..
+alias -- g=git
+alias -- ggpush='git push origin "$(git_current_branch)"'
+alias -- gp='git push -u origin main'
+alias -- gpd='git push --dry-run'
+alias -- gpf='git push --force-with-lease --force-if-includes'
+alias -- gpf!='git push --force'
+alias -- gst='git status'
+alias -- ll='ls -l'
+ggf () {
+	local b
+	[[ $# != 1 ]] && b="$(git_current_branch)"
+	git push --force origin "${b:-$1}"
+}
+git_current_branch () {
+	local ref
+	ref=$(git symbolic-ref --quiet HEAD 2> /dev/null)
+	echo ${ref#refs/heads/}
+}
+pushtopic () {
+	git push origin "$1"
+}

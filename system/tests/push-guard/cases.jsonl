@@ -1,0 +1,121 @@
+{"expect":"allow","why":"push of a feature branch where push is listed","cwd":"team","command":"git push origin feature-x"}
+{"expect":"allow","why":"bare git push from a feature branch","cwd":"team","command":"git push"}
+{"expect":"allow","why":"push of HEAD from a feature branch, with stderr redirected","cwd":"team","command":"git push -u origin HEAD 2>&1 | tail -3"}
+{"expect":"allow","why":"push of tags where push is listed","cwd":"team","command":"git push --tags origin"}
+{"expect":"deny","why":"push to main where only push is listed","cwd":"team","command":"git push origin main"}
+{"expect":"deny","why":"push of HEAD to main","cwd":"team","command":"git push origin HEAD:main"}
+{"expect":"deny","why":"push to refs/heads/master","cwd":"team","command":"git push origin feature-x:refs/heads/master"}
+{"expect":"deny","why":"bare git push while main is checked out","cwd":"team-main","command":"git push"}
+{"expect":"deny","why":"push --all includes main","cwd":"team","command":"git push --all origin"}
+{"expect":"deny","why":"deleting main on the remote","cwd":"team","command":"git push origin --delete main"}
+{"expect":"deny","why":"deleting main with an empty source refspec","cwd":"team","command":"git push origin :main"}
+{"expect":"deny","why":"gh pr merge where merge-main is not listed","cwd":"team","command":"gh pr merge 5 --squash"}
+{"expect":"allow","why":"relay push through push.sh","cwd":"relay","command":"sh /tmp/relay/push.sh feat-a"}
+{"expect":"deny","why":"raw git push in relay, which requires push.sh","cwd":"relay","command":"git push origin feat-a"}
+{"expect":"deny","why":"push to main in relay","cwd":"relay","command":"git push origin main"}
+{"expect":"deny","why":"gh pr merge in relay","cwd":"relay","command":"gh pr merge 12 --squash --delete-branch"}
+{"expect":"allow","why":"solo GHE repo pushes to main","cwd":"solo-ghe","command":"git push origin main"}
+{"expect":"allow","why":"solo github.com repo pushes to main over ssh","cwd":"solo-gh","command":"git push origin main"}
+{"expect":"allow","why":"gh pr merge in a solo repo","cwd":"solo-ghe","command":"gh pr merge 3 --squash"}
+{"expect":"deny","why":"gh pr merge --repo names an unlisted repo","cwd":"solo-ghe","command":"gh pr merge 3 --repo someone/thing"}
+{"expect":"deny","why":"push in a repo no line lists","cwd":"unlisted","command":"git push origin feature"}
+{"expect":"deny","why":"--force even where push-main is listed","cwd":"solo-ghe","command":"git push --force origin main"}
+{"expect":"deny","why":"-f","cwd":"solo-ghe","command":"git push -f"}
+{"expect":"deny","why":"f inside a short-option cluster","cwd":"solo-ghe","command":"git push -uf origin topic"}
+{"expect":"deny","why":"--force-with-lease","cwd":"solo-ghe","command":"git push --force-with-lease"}
+{"expect":"deny","why":"--force-with-lease with a ref and value","cwd":"solo-ghe","command":"git push --force-with-lease=main:abc123 origin main"}
+{"expect":"deny","why":"+refspec","cwd":"solo-ghe","command":"git push origin +topic"}
+{"expect":"deny","why":"+HEAD:main refspec","cwd":"solo-ghe","command":"git push origin +HEAD:main"}
+{"expect":"deny","why":"--mirror overwrites and deletes remote refs","cwd":"solo-ghe","command":"git push --mirror origin"}
+{"expect":"deny","why":"force in an unlisted repo too","cwd":"unlisted","command":"git push -f origin topic"}
+{"expect":"allow","why":"git -C into a solo repo from a team repo","cwd":"team","command":"git -C @WORK@/solo-ghe push origin main"}
+{"expect":"deny","why":"git -C into a team repo from a solo repo","cwd":"solo-ghe","command":"git -C @WORK@/team push origin main"}
+{"expect":"deny","why":"git -c option before push","cwd":"team","command":"git -c push.default=current push origin main"}
+{"expect":"deny","why":"cd into a team repo, then push to main","cwd":"solo-ghe","command":"cd @WORK@/team && git push origin main"}
+{"expect":"deny","why":"push after an allowed command in a chain","cwd":"team","command":"git status --short && git push origin main"}
+{"expect":"deny","why":"force-push after a semicolon","cwd":"solo-ghe","command":"npm test; git push -f origin main"}
+{"expect":"deny","why":"second push in a chain is the bad one","cwd":"team","command":"git push origin feature-x && git push origin main"}
+{"expect":"deny","why":"push inside bash -c","cwd":"team","command":"bash -c 'git push origin main'"}
+{"expect":"deny","why":"push inside a command substitution","cwd":"team","command":"echo $(git push origin main)"}
+{"expect":"deny","why":"push behind env and an assignment","cwd":"team","command":"GIT_TRACE=1 env FOO=bar git push origin main"}
+{"expect":"deny","why":"push outside any git repo cannot be resolved","cwd":"plain","command":"git push origin main"}
+{"expect":"allow","why":"commit message that mentions git push","cwd":"team","command":"git commit -m \"docs: explain git push origin main --force\""}
+{"expect":"allow","why":"echo of a force-push","cwd":"team","command":"echo 'git push -f origin main'"}
+{"expect":"allow","why":"grep for git push","cwd":"team","command":"grep -rn 'git push --force' . | head"}
+{"expect":"allow","why":"a comment that mentions a force-push","cwd":"team","command":"git status # then git push -f; done"}
+{"expect":"allow","why":"git merge is local and not gated","cwd":"team","command":"git merge --no-ff feature-x"}
+{"expect":"allow","why":"non-push command with no approvals file","cwd":"team","approvals":"missing","command":"git status"}
+{"expect":"warn","why":"warn mode: no approvals file logs a feature-branch push and allows it","cwd":"solo-ghe","approvals":"missing","command":"git push origin topic"}
+{"expect":"warn","why":"warn mode: no approvals file logs gh pr merge and allows it","cwd":"solo-ghe","approvals":"missing","command":"gh pr merge 3"}
+{"expect":"warn","why":"warn mode: a file with no mode line logs a force-push and allows it","cwd":"solo-ghe","approvals":"ghe.example.test/example-org/* push push-main merge-main","command":"git push -f origin main"}
+{"expect":"allow","why":"warn mode: an allowed push is not logged","cwd":"solo-ghe","approvals":"ghe.example.test/example-org/* push push-main merge-main","command":"git push origin main"}
+{"expect":"warn","why":"warn mode: mode warn keeps warning","cwd":"team","approvals":"mode warn\nteam/widget push","command":"git push origin main"}
+{"expect":"deny","why":"force-push can never be listed, so a line that tries denies everything","cwd":"solo-ghe","approvals":"mode enforce\nghe.example.test/example-org/* push push-main force-push","command":"git push origin main"}
+{"expect":"deny","why":"an unknown mode is a bad line once enforcing","cwd":"solo-ghe","approvals":"mode enforce\nmode loud\nghe.example.test/example-org/* push push-main","command":"git push origin main"}
+{"expect":"deny","why":"alias gpf! is git push --force","cwd":"solo-ghe","command":"gpf! origin topic"}
+{"expect":"deny","why":"alias gpf is --force-with-lease","cwd":"solo-ghe","command":"gpf"}
+{"expect":"deny","why":"alias gp pushes main where only push is listed","cwd":"team","command":"gp"}
+{"expect":"deny","why":"alias ggpush pushes the current branch, main","cwd":"team-main","command":"ggpush"}
+{"expect":"allow","why":"alias ggpush from a feature branch where push is listed","cwd":"team","command":"ggpush"}
+{"expect":"deny","why":"function ggf force-pushes","cwd":"solo-ghe","command":"ggf topic"}
+{"expect":"deny","why":"function body pushes its argument, main","cwd":"team","command":"pushtopic main"}
+{"expect":"allow","why":"function body pushes its argument, a branch","cwd":"team","command":"pushtopic feature-x"}
+{"expect":"deny","why":"alias chain g=git, then push to main","cwd":"team","command":"g push origin main"}
+{"expect":"allow","why":"alias gpd is a dry run","cwd":"team","command":"gpd origin main"}
+{"expect":"allow","why":"alias gst is not a push","cwd":"team","command":"gst && ll"}
+{"expect":"deny","why":"alias after a separator","cwd":"solo-ghe","command":"npm test && gpf! origin main"}
+{"expect":"deny","why":"git alias p is push, to main","cwd":"team","command":"git p origin main"}
+{"expect":"deny","why":"git alias pf is a force-push","cwd":"solo-ghe","command":"git pf origin topic"}
+{"expect":"deny","why":"git shell alias !git push, to main","cwd":"team","command":"git shp origin main"}
+{"expect":"allow","why":"git alias st is not a push","cwd":"team","command":"git st"}
+{"expect":"deny","why":"gh alias pm is pr merge","cwd":"team","command":"gh pm 5"}
+{"expect":"deny","why":"command word from a substitution, then push","cwd":"solo-ghe","command":"$(echo git) push origin main"}
+{"expect":"deny","why":"command word from a variable, then push","cwd":"solo-ghe","command":"G=git; $G push origin main"}
+{"expect":"deny","why":"quoted substitution as the command word","cwd":"solo-ghe","command":"\"$(command -v git)\" push origin main"}
+{"expect":"deny","why":"eval of a variable that holds a push","cwd":"solo-ghe","command":"X='git push -f'; eval $X"}
+{"expect":"deny","why":"xargs feeds push to git","cwd":"solo-ghe","command":"echo push | xargs git"}
+{"expect":"deny","why":"computed gh with merge","cwd":"solo-ghe","command":"$GH pr merge 3"}
+{"expect":"allow","why":"a variable command word with no push or merge","cwd":"team","command":"$EDITOR notes.txt"}
+{"expect":"deny","why":"git -c alias.* defines a push inline","cwd":"solo-ghe","command":"git -c alias.x=push x origin main"}
+{"expect":"deny","why":"--config-env alias.* defines an alias","cwd":"solo-ghe","command":"git --config-env=alias.x=CMD x"}
+{"expect":"deny","why":"GIT_CONFIG_KEY alias defines an alias","cwd":"solo-ghe","command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x origin main"}
+{"expect":"deny","why":"find -exec git push","cwd":"team","command":"find . -maxdepth 0 -exec git push origin main \\;"}
+{"expect":"deny","why":"pushd into a team repo, then push to main","cwd":"solo-ghe","command":"pushd @WORK@/team; git push origin main"}
+{"expect":"allow","why":"popd returns to the solo repo before the push","cwd":"solo-ghe","command":"pushd @WORK@/team; popd; git push origin main"}
+{"expect":"deny","why":"GIT_DIR names the team repo","cwd":"solo-ghe","command":"GIT_DIR=@WORK@/team/.git git push origin main"}
+{"expect":"allow","why":"GIT_DIR names the solo repo from a team checkout","cwd":"team","command":"GIT_DIR=@WORK@/solo-ghe/.git git push origin main"}
+{"expect":"deny","why":"exported GIT_DIR names the team repo","cwd":"solo-ghe","command":"export GIT_DIR=@WORK@/team/.git; git push origin main"}
+{"expect":"deny","why":"--git-dir names the team repo","cwd":"solo-ghe","command":"git --git-dir=@WORK@/team/.git push origin main"}
+{"expect":"deny","why":"--work-tree does not change which repo pushes","cwd":"team","command":"git --work-tree=@WORK@/solo-ghe push origin main"}
+{"expect":"deny","why":"a push target held in a variable could be main","cwd":"team","command":"git push origin \"$BRANCH\""}
+{"expect":"allow","why":"a target from git branch --show-current is the current branch","cwd":"team","command":"git push -u origin \"$(git branch --show-current)\""}
+{"expect":"allow","why":"git push --dry-run publishes nothing","cwd":"team","command":"git push --dry-run origin main"}
+{"expect":"deny","why":"REST merge endpoint with PUT","cwd":"team","command":"gh api -X PUT repos/team/widget/pulls/3/merge"}
+{"expect":"deny","why":"REST merge endpoint with placeholders resolves to this repo","cwd":"team","command":"gh api --method PUT /repos/{owner}/{repo}/pulls/3/merge -f merge_method=squash"}
+{"expect":"allow","why":"REST merge endpoint GET only reads whether it merged","cwd":"team","command":"gh api repos/team/widget/pulls/3/merge"}
+{"expect":"allow","why":"REST merge in a solo repo on its host","cwd":"team","command":"gh api -X PUT repos/example-org/dotfiles/pulls/3/merge --hostname ghe.example.test"}
+{"expect":"deny","why":"REST branch merges endpoint","cwd":"team","command":"gh api repos/team/widget/merges -f base=main -f head=feature-x"}
+{"expect":"deny","why":"GraphQL mergePullRequest mutation","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"}
+{"expect":"deny","why":"GraphQL merge mutation in a query file","cwd":"team","command":"gh api graphql -F query=@merge.graphql"}
+{"expect":"allow","why":"GraphQL read query in a file","cwd":"team","command":"gh api graphql -F query=@viewer.graphql"}
+{"expect":"allow","why":"gh api read of a PR","cwd":"team","command":"gh api repos/team/widget/pulls/3"}
+{"expect":"allow","why":"[ as a command word is test, not a computed name","cwd":"solo-ghe","command":"[ -n \"$X\" ] && git push origin topic"}
+{"expect":"allow","why":"a variable command word whose own arguments hold no push","cwd":"team","command":"$C/review.sh notes.md; echo \"then push the fix\""}
+{"expect":"allow","why":"a logging script run through a variable with merge as its event name","cwd":"team","command":"L=/tmp/log.sh; \"$L\" /tmp/run.tsv merge \"merged PR 70\""}
+{"expect":"allow","why":"xargs into a git subcommand that is not a push","cwd":"team","command":"git diff --name-only -z | xargs -0 git update-index --skip-worktree; git merge --no-ff -q topic"}
+{"expect":"deny","why":"gh named by a substitution, then pr merge","cwd":"solo-ghe","command":"$(command -v gh) pr merge 3"}
+{"expect":"deny","why":"gh api force-updates a ref","cwd":"solo-ghe","command":"gh api -X PATCH repos/example-org/dotfiles/git/refs/heads/topic -f sha=abc123 -F force=true --hostname ghe.example.test"}
+{"expect":"deny","why":"gh api moves main where only push is listed","cwd":"team","command":"gh api -X PATCH repos/team/widget/git/refs/heads/main -f sha=abc123"}
+{"expect":"allow","why":"gh api creates a feature branch where push is listed","cwd":"team","command":"gh api repos/team/widget/git/refs -f ref=refs/heads/feature-y -f sha=abc123"}
+{"expect":"deny","why":"gh api deletes main","cwd":"team","command":"gh api -X DELETE repos/team/widget/git/refs/heads/main"}
+{"expect":"allow","why":"gh api reads a ref","cwd":"team","command":"gh api repos/team/widget/git/refs/heads/main"}
+{"expect":"deny","why":"gh api commits a file to the default branch","cwd":"team","command":"gh api -X PUT repos/team/widget/contents/README.md -f message=docs -f content=aGk= -f sha=abc"}
+{"expect":"allow","why":"gh api commits a file to a feature branch where push is listed","cwd":"team","command":"gh api -X PUT repos/team/widget/contents/README.md -f message=docs -f content=aGk= -f branch=feature-x"}
+{"expect":"deny","why":"a query string on the merge endpoint","cwd":"team","command":"gh api -X PUT \"repos/team/widget/pulls/3/merge?merge_method=squash\""}
+{"expect":"deny","why":"a query string on the contents endpoint","cwd":"team","command":"gh api -X PUT \"repos/team/widget/contents/a.txt?ref=main\" -f message=m -f content=aGk="}
+{"expect":"deny","why":"GraphQL createCommitOnBranch moves a branch","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'"}
+{"expect":"deny","why":"GraphQL updateRef moves a branch","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { updateRef(input: {refId: \"x\", oid: \"y\", force: true}) { clientMutationId } }'"}
+{"expect":"deny","why":"GraphQL updateRefs moves branches","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { updateRefs(input: {}) { clientMutationId } }'"}
+{"expect":"deny","why":"GraphQL createRef makes a branch","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { createRef(input: {}) { ref { name } } }'"}
+{"expect":"deny","why":"GraphQL deleteRef deletes a branch","cwd":"solo-ghe","command":"gh api graphql -f query='mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }'"}
+{"expect":"deny","why":"GraphQL push mutation in a query file","cwd":"team","command":"gh api graphql -F query=@push.graphql"}

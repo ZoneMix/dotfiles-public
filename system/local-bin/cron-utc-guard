@@ -1,0 +1,36 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for CronCreate: deny a one-shot whose fields do not match the UTC run
+# time its prompt names. The session scheduler reads the fields in this process's zone.
+jq -c --arg zone "$(date +%Z)" '
+def deny($why): {hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+  permissionDecisionReason: $why}};
+def example: "such as \"Runs at 2026-12-14T05:49Z.\" (\"fires at\" and \"run time:\" also work)";
+.tool_input as $in
+| select($in.recurring == false)
+| ($in.cron // "") as $cron
+| [$cron | splits("[[:space:]]+") | select(. != "")] as $f
+| [($in.prompt // "")
+    | match("\\b(?:runs? at|fires? at|run time:?)\\s+(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(?::\\d{2})?Z"; "gi")
+    | .captures[0].string] as $named
+| ($named | unique) as $times
+| if ($f | length) != 5 or ($f[0:4] | all(test("^[0-9]{1,2}$")) | not) or $f[4] != "*" then
+    deny("A one-shot cron needs plain minute, hour, day and month numbers and * for the weekday, such as \"49 5 14 12 *\". Got \"\($cron)\".")
+  elif ($times | length) == 0 then
+    deny("This one-shot cron names no UTC run time in its prompt, so its fields cannot be checked. Converting the hour to local time by hand makes a one-shot fire hours off. Name the time the job should run, in UTC, \(example). A not-before time, a local time or a bare HH:MMZ does not count.")
+  elif ($times | length) > 1 then
+    deny("The prompt names more than one run time (\($times | map(. + "Z") | join(", "))). A one-shot runs once, so name one.")
+  else
+    ($times[0] + ":00Z") as $iso
+    | (try ($iso | fromdateiso8601) catch null) as $epoch
+    | if $epoch == null or ($epoch | todate) != $iso then
+        deny("The run time \($times[0])Z is not a real date and time.")
+      else
+        ($epoch | localtime) as $lt
+        | [$lt[4], $lt[3], $lt[2], $lt[1] + 1] as $want
+        | ($want | map(tostring) | join(" ") + " *") as $fields
+        | if ($f[0:4] | map(tonumber)) == $want then empty
+          else deny("Cron fields \"\($cron)\" do not match the run time \($times[0])Z that the prompt names. The session scheduler reads the fields in its own zone (\($zone)), where that time is \"\($fields)\". Converting the hour to local time by hand makes a one-shot fire hours off. Use \"\($fields)\".")
+          end
+      end
+  end
+'

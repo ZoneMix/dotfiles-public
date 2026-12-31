@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Float agent-opened browser windows and move them to the agent display, off the main one.
+#   ardia-park snapshot [--app REGEX] FILE   record the window ids of matching apps that exist now
+#   ardia-park park [--app REGEX] FILE       float and move every matching window not in FILE
+#   ardia-park WINDOW_ID                     float and move one window
+#   ardia-park adopt [ID...]                 float, without moving, the Ardia windows already on the target
+#                                            display (all of them when no ID is given); call it from a yabairc window_created signal
+# REGEX matches the yabai app name, case-insensitive (default ^Ardia), e.g. '^Google Chrome$'.
+# The target display comes from agent-display (AGENT_DISPLAY_UUID names it).
+# Exit codes: 1 no new window, 2 target display not connected, 3 window did not land, 5 window stays tiled, 64 usage.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+TARGET_UUID=$("$HERE/agent-display" uuid)
+APP_RE='^Ardia'
+LOCK_STALE_SECONDS=15
+HELD_LOCK=""
+trap '[ -z "$HELD_LOCK" ] || rmdir "$HELD_LOCK" 2>/dev/null || true' EXIT
+
+app_ids() {
+  local windows
+  windows=$(yabai -m query --windows)
+  jq -r --arg re "$APP_RE" '.[] | select(.app | test($re; "i")) | .id' <<< "$windows" | sort
+}
+
+target_index() {
+  local idx
+  idx=$(yabai -m query --displays | jq -r --arg u "$TARGET_UUID" '.[] | select(.uuid == $u) | .index')
+  [ -n "$idx" ] || { echo "ardia-park: target display $TARGET_UUID is not connected; leaving windows alone" >&2; exit 2; }
+  echo "$idx"
+}
+
+# yabai can only toggle floating, so two parks of one window at once would both toggle it back to tiled.
+lock_window() {
+  local lock=/tmp/ardia-park.$1.lock age
+  until mkdir "$lock" 2>/dev/null; do
+    age=$(( $(date +%s) - $(stat -f %m "$lock" 2>/dev/null || date +%s) ))
+    [ "$age" -lt "$LOCK_STALE_SECONDS" ] || rmdir "$lock" 2>/dev/null || true
+    sleep 0.1
+  done
+  HELD_LOCK=$lock
+}
+
+unlock_window() {
+  rmdir "$HELD_LOCK" 2>/dev/null || true
+  HELD_LOCK=""
+}
+
+is_floating() {
+  yabai -m query --windows --window "$1" | jq -r '."is-floating"'
+}
+
+ensure_float() {
+  local wid=$1 _
+  for _ in 1 2 3; do
+    [ "$(is_floating "$wid")" = "true" ] && return 0
+    yabai -m window "$wid" --toggle float
+  done
+  [ "$(is_floating "$wid")" = "true" ] || {
+    echo "ardia-park: window $wid is still tiled after three float toggles" >&2
+    exit 5
+  }
+}
+
+park_one() {
+  local wid=$1 idx=$2
+  lock_window "$wid"
+  ensure_float "$wid"
+  yabai -m window "$wid" --display "$idx" 2>/dev/null || true
+  if [ "$(window_display "$wid")" != "$idx" ]; then
+    local space
+    space=$(yabai -m query --spaces --display "$idx" | jq -r '.[] | select(."is-visible") | .index')
+    yabai -m window "$wid" --space "$space" 2>/dev/null || true
+  fi
+  if ! on_target "$wid"; then
+    local x y
+    read -r x y < <(yabai -m query --displays | jq -r --arg u "$TARGET_UUID" \
+      '.[] | select(.uuid == $u) | "\(.frame.x + 100 | floor) \(.frame.y + 100 | floor)"')
+    yabai -m window "$wid" --move "abs:$x:$y" 2>/dev/null || true
+  fi
+  on_target "$wid" || {
+    echo "ardia-park: window $wid is not inside the target display's frame (yabai reports display $(window_display "$wid"))" >&2
+    exit 3
+  }
+  unlock_window
+  echo "ardia-park: window $wid floated on display $idx"
+}
+
+adopt() {
+  local idx wid ids="$*"
+  idx=$(target_index 2>/dev/null) || return 0
+  [ -n "$ids" ] || ids=$(app_ids)
+  for wid in $ids; do
+    [ "$(window_display "$wid" 2>/dev/null)" = "$idx" ] || continue
+    lock_window "$wid"
+    ensure_float "$wid"
+    unlock_window
+  done
+}
+
+window_display() {
+  yabai -m query --windows --window "$1" | jq -r '.display'
+}
+
+on_target() {
+  local display_frame
+  display_frame=$(yabai -m query --displays | jq -c --arg u "$TARGET_UUID" '.[] | select(.uuid == $u) | .frame')
+  yabai -m query --windows --window "$1" | jq -e --argjson d "$display_frame" \
+    '.frame as $w | ($w.x + $w.w / 2) as $cx | ($w.y + $w.h / 2) as $cy
+     | $cx >= $d.x and $cx < $d.x + $d.w and $cy >= $d.y and $cy < $d.y + $d.h' > /dev/null
+}
+
+# Sets APP_RE and FILE from the arguments after the subcommand.
+parse_file_args() {
+  FILE=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --app) [ -n "${2:-}" ] || { echo "ardia-park: --app needs a regex" >&2; exit 64; }; APP_RE=$2; shift 2 ;;
+      --app=*) APP_RE=${1#--app=}; shift ;;
+      *) [ -z "$FILE" ] || { echo "ardia-park: unexpected argument $1" >&2; exit 64; }; FILE=$1; shift ;;
+    esac
+  done
+}
+
+cmd=${1:-}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  snapshot)
+    parse_file_args "$@"
+    [ -n "$FILE" ] || { echo "usage: ardia-park snapshot [--app REGEX] FILE" >&2; exit 64; }
+    app_ids > "$FILE" ;;
+  park)
+    parse_file_args "$@"
+    [ -f "$FILE" ] || { echo "usage: ardia-park park [--app REGEX] FILE (from snapshot)" >&2; exit 64; }
+    idx=$(target_index)
+    new=$(comm -13 "$FILE" <(app_ids))
+    [ -n "$new" ] || { echo "ardia-park: no new $APP_RE window since the snapshot" >&2; exit 1; }
+    for wid in $new; do park_one "$wid" "$idx"; done ;;
+  adopt)
+    for wid in "$@"; do [[ "$wid" =~ ^[0-9]+$ ]] || { echo "ardia-park: adopt takes window ids, got $wid" >&2; exit 64; }; done
+    adopt "$@" ;;
+  ''|-h|--help)
+    sed -n '2,10p' "$0" ;;
+  *)
+    [[ "$cmd" =~ ^[0-9]+$ ]] || { echo "ardia-park: unknown argument $cmd" >&2; exit 64; }
+    park_one "$cmd" "$(target_index)" ;;
+esac

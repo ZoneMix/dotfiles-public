@@ -1,0 +1,108 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: deny git commits, merges, tags and pushes that would carry a
+# denied identity. The denied names and addresses live only in the local file below, never in a repo.
+# With no such file the guard is off. With one that is unreadable or empty it denies every git write and
+# push, since it cannot check them.
+deny_file="${GIT_IDENTITY_DENY_FILE:-$HOME/.agents/identity-deny.local}"
+
+input=$(cat)
+cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+[ -n "$cmd" ] || exit 0
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+[ -n "$cwd" ] || cwd=$(pwd)
+
+git_op='(^|[^[:alnum:]_./-])git([[:space:]]+-[cC][[:space:]]+[^[:space:]]+)*[[:space:]]+'
+writes="${git_op}(commit|merge|tag|cherry-pick|revert|am|rebase|pull)([[:space:]]|$)"
+pushes="${git_op}push([[:space:]]|$)"
+[ -e "$deny_file" ] || exit 0
+printf '%s\n' "$cmd" | grep -qE -e "$writes" -e "$pushes" || exit 0
+
+deny() {
+  jq -n --arg why "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+    permissionDecisionReason: $why}}'
+  exit 0
+}
+
+lib=$(cd "${0%/*}" && pwd -P)
+[ -r "$lib/safe_git.sh" ] || deny "Git identity check failed closed: $lib/safe_git.sh is missing, so the repo cannot be read without running programs its config names. Run scripts/install-system.sh from the dotfiles repo, then retry."
+# shellcheck source=system/local-bin/safe_git.sh
+. "$lib/safe_git.sh"
+
+patterns=""
+[ -r "$deny_file" ] && patterns=$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$deny_file")
+if [ -z "$patterns" ]; then
+  deny "Git identity check failed closed: $deny_file is unreadable or lists no identity, so this commit or push cannot be checked for a denied identity. Put one denied name or address per line in it, or remove it to turn this guard off, then retry."
+fi
+
+denied() {
+  printf '%s\n' "$1" | grep -qiF -e "$patterns"
+}
+
+overrides=$(printf '%s\n' "$cmd" | grep -oE "(user\.(email|name)|GIT_(AUTHOR|COMMITTER)_(EMAIL|NAME))=(\"[^\"]*\"|'[^']*'|[^[:space:]]+)")
+if [ -n "$overrides" ] && denied "$overrides"; then
+  deny "Git identity blocked: the command sets user.name or user.email to an identity listed in ~/.agents/identity-deny.local. Use the identity this repo needs."
+fi
+
+dir="$cwd"
+first_cd=$(printf '%s\n' "$cmd" | sed -n 's/^[[:space:]]*cd[[:space:]]\{1,\}\([^;&[:space:]]*\).*/\1/p' | head -n 1)
+[ -n "$first_cd" ] && dir="$first_cd"
+dash_c=$(printf '%s\n' "$cmd" | sed -n 's/.*git[[:space:]]\{1,\}-C[[:space:]]\{1,\}\([^;&[:space:]]*\).*/\1/p' | head -n 1)
+[ -n "$dash_c" ] && dir="$dash_c"
+dir=$(printf '%s' "$dir" | tr -d "\"'")
+case "$dir" in
+  "~") dir="$HOME" ;;
+  "~/"*) dir="$HOME/${dir#\~/}" ;;
+  /*) ;;
+  *) dir="$cwd/$dir" ;;
+esac
+safe_git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || exit 0
+
+if printf '%s\n' "$cmd" | grep -qE "$writes"; then
+  email=$(safe_git -C "$dir" config user.email 2>/dev/null)
+  name=$(safe_git -C "$dir" config user.name 2>/dev/null)
+  printf '%s\n' "$cmd" | grep -qE 'user\.email=|GIT_(AUTHOR|COMMITTER)_EMAIL=' && email=""
+  printf '%s\n' "$cmd" | grep -qE 'user\.name=|GIT_(AUTHOR|COMMITTER)_NAME=' && name=""
+  if denied "$email
+$name"; then
+    deny "Git identity blocked: this repo's git config resolves user.name or user.email to an identity listed in ~/.agents/identity-deny.local, because no includeIf matches its remote. Commit with an explicit identity, e.g. git -c user.name=\"<name>\" -c user.email=<address> commit ...."
+  fi
+fi
+
+if printf '%s\n' "$cmd" | grep -qE "$pushes"; then
+  segment=$(printf '%s\n' "$cmd" | sed -n 's/.*git\([[:space:]]\{1,\}-[cC][[:space:]]\{1,\}[^[:space:]]*\)*[[:space:]]\{1,\}push\([^;&|]*\).*/\2/p' | head -n 1)
+  set -f
+  remote=""
+  revs=""
+  for arg in $segment; do
+    case "$arg" in
+      --all | --mirror | --branches) revs="$revs --branches" ;;
+      --tags) revs="$revs --tags" ;;
+      -*) ;;
+      *)
+        if [ -z "$remote" ]; then
+          remote="$arg"
+        else
+          src="${arg#+}"
+          src="${src%%:*}"
+          case "$src" in
+            -*) ;;
+            ?*) revs="$revs $src" ;;
+          esac
+        fi
+        ;;
+    esac
+  done
+  if [ -z "$remote" ]; then
+    branch=$(safe_git -C "$dir" symbolic-ref --quiet --short HEAD 2>/dev/null)
+    remote=$(safe_git -C "$dir" config "branch.$branch.remote" 2>/dev/null)
+    [ -n "$remote" ] || remote=origin
+  fi
+  [ -n "$revs" ] || revs=HEAD
+  # shellcheck disable=SC2086
+  people=$(safe_git -C "$dir" log --format='%an%n%ae%n%cn%n%ce' $revs --not --remotes="$remote" -- 2>/dev/null)
+  set +f
+  if [ -n "$people" ] && denied "$people"; then
+    deny "Push blocked: commits that would be published to $remote carry an identity listed in ~/.agents/identity-deny.local. Don't push. Tell the owner which commits (git log --format='%h %an %ae' <revs> --not --remotes=$remote) and let them decide."
+  fi
+fi
+exit 0

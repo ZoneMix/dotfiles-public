@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Hook that tells a running agent session when a skill it loaded has changed on disk since.
+#   skill-watch record   PostToolUse: stamps the skill folder a Skill call, file read or shell command touched
+#   skill-watch check    UserPromptSubmit: names each changed file once, as additionalContext JSON
+# It reads the hook JSON Claude Code, Codex or Pi sends on stdin. A stamp is each file's mtime and size,
+# kept per session under ${XDG_STATE_HOME:-~/.local/state}/skill-watch/<session>/. It always exits 0 and
+# prints nothing on error or when nothing changed, since a failing global hook would stall every session.
+# The unchanged path starts no process, so it costs one bash start. To turn it off in every session at
+# once, touch ~/.local/state/skill-watch/off; remove that file to turn it back on.
+set -euo pipefail
+trap 'exit 0' EXIT
+exec 2>/dev/null
+
+ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/skill-watch"
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+KEEP_DAYS=7
+MAX_FILES=8
+TAB=$'\t'
+SESSION_RE='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9][A-Za-z0-9._-]{0,127})"'
+
+log_errors() { if [[ -d "$ROOT" && -w "$ROOT" ]]; then exec 2>>"$ROOT/errors.log"; fi; }
+
+# Prints "<abs file><TAB><mtime><TAB><size>" for every file under the folders or files given.
+stamps() {
+  [[ $# -gt 0 ]] || return 0
+  if [[ "$OSTYPE" == darwin* ]]; then
+    find "$@" -type f ! -name .DS_Store ! -path '*/__pycache__/*' ! -path '*/.git/*' \
+      -exec stat -f "%N${TAB}%Fm${TAB}%z" {} + || true
+  else
+    find "$@" -type f ! -name .DS_Store ! -path '*/__pycache__/*' ! -path '*/.git/*' \
+      -printf "%p${TAB}%T@${TAB}%s\n" || true
+  fi
+}
+
+# The skill folder holding path $1: the nearest folder at or above it with a SKILL.md, resolved.
+skill_dir() {
+  local d="$1" _
+  [[ -d "$d" ]] || d="${d%/*}"
+  for _ in 1 2 3 4 5; do
+    if [[ -f "$d/SKILL.md" ]]; then
+      (cd -P "$d" && pwd -P)
+      return 0
+    fi
+    [[ "$d" == */* && -n "${d%/*}" ]] || return 1
+    d="${d%/*}"
+  done
+  return 1
+}
+
+# The folder Claude Code reads skill $1 from. A plugin skill from a directory marketplace is read
+# live from that folder, not from the versioned cache copy, so the cache is only the fallback.
+claude_skill_dir() {
+  local name="$1" plugin skill base
+  if [[ "$name" == *:* ]]; then
+    plugin="${name%%:*}" skill="${name#*:}"
+    base="$(jq -r --arg p "$plugin" --slurpfile m "$CLAUDE_DIR/plugins/known_marketplaces.json" '
+      .plugins | to_entries[] | select(.key | startswith($p + "@")) | (.key | sub("^[^@]*@"; "")) as $mk
+      | .value[0] as $i | ($m[0][$mk].source // {}) as $src
+      | if $src.source == "directory" and ($i.entryDeclarations.relativeSource // "") != ""
+        then $src.path + "/" + ($i.entryDeclarations.relativeSource | sub("^\\./"; "")) else $i.installPath end' \
+      "$CLAUDE_DIR/plugins/installed_plugins.json" | head -n 1)" || return 1
+    [[ -n "$base" && -f "$base/skills/$skill/SKILL.md" ]] && skill_dir "$base/skills/$skill/SKILL.md"
+  elif [[ -f "$CLAUDE_DIR/skills/$name/SKILL.md" ]]; then
+    skill_dir "$CLAUDE_DIR/skills/$name/SKILL.md"
+  fi
+}
+
+# The stamp file for skill folder $1 in session folder $2.
+snap_file() { printf '%s/%s.tsv\n' "$2" "${1//\//_}"; }
+
+# Writes a fresh stamp of every file in skill folder $1 into session folder $2.
+stamp_skill() {
+  local snap
+  snap="$(snap_file "$1" "$2")"
+  { printf 'dir\t%s\n' "$1"; stamps "$1"; } > "$snap.$$" && mv -f "$snap.$$" "$snap"
+}
+
+record() {
+  local input sid agent tool skill dir sdir path real snap
+  IFS= read -r -d '' input || true
+  [[ "$input" == *'/skills/'* || "$input" == *'"Skill"'* ]] || return 0
+  [[ "$input" =~ $SESSION_RE ]] || return 0
+  log_errors
+  IFS=$'\x1f' read -r sid agent tool skill < <(printf '%s' "$input" | jq -r '[(.session_id // ""),
+    (.agent_id // ""), (.tool_name // ""), (if .tool_name == "Skill" then .tool_input.skill // "" else "" end)]
+    | map(tostring) | join("\u001f")')
+  [[ "$sid" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ && -z "$agent" ]] || return 0
+  sdir="$ROOT/$sid"
+  if [[ ! -d "$sdir" ]]; then
+    mkdir -p "$sdir"
+    find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mtime +"$KEEP_DAYS" -exec rm -rf {} + || true
+  fi
+  if [[ "$tool" == Skill && -n "$skill" ]]; then
+    if dir="$(claude_skill_dir "$skill")" && [[ -n "$dir" ]]; then stamp_skill "$dir" "$sdir"; fi
+    return 0
+  fi
+  while IFS= read -r path; do
+    dir="$(skill_dir "$path")" || continue
+    snap="$(snap_file "$dir" "$sdir")"
+    if [[ ! -f "$snap" ]]; then
+      stamp_skill "$dir" "$sdir"
+    elif [[ -f "$path" ]] && real="$(cd -P "${path%/*}" && pwd -P)/${path##*/}"; then
+      stamps "$real" >> "$snap"
+    fi
+  done < <(printf '%s' "$input" | jq -r '[.tool_input | .. | strings] | .[]' |
+    grep -oE '/[^[:space:]"'"'"'`<>|;&()]*/skills/[^[:space:]"'"'"'`<>|;&()]+' | sort -u)
+}
+
+# True when every stamped file and its folder exists and is older than the session's mark, using
+# only bash builtins. Anything else sends check to the exact comparison.
+unchanged_since_mark() {
+  local mark="$1/.mark" snap f rest last=""
+  [[ -e "$mark" ]] || return 1
+  for snap in "$1"/*.tsv; do
+    [[ -e "$snap" ]] || continue
+    while IFS="$TAB" read -r f rest; do
+      if [[ "$f" == dir ]]; then f="$rest"; fi
+      [[ "$f" -ot "$mark" ]] || return 1
+      if [[ "${f%/*}" != "$last" ]]; then
+        last="${f%/*}"
+        [[ "$last" -ot "$mark" ]] || return 1
+      fi
+    done < "$snap"
+  done
+}
+
+# Prints "<dir><TAB><added|changed|removed><TAB><file>" for each file whose stamp moved, and
+# leaves the current stamps of each changed skill in <stamp file>.new.
+compare() {
+  local sdir="$1" f d rest
+  local -a snaps dirs
+  snaps=("$sdir"/*.tsv)
+  [[ -e "${snaps[0]}" ]] || return 0
+  for f in "${snaps[@]}"; do
+    IFS="$TAB" read -r d rest < "$f"
+    dirs+=("$rest")
+  done
+  stamps "${dirs[@]}" | awk -F '\t' -v OFS='\t' '
+    FNR == 1 && FILENAME != "-" { dir = $2; snapof[dir] = FILENAME; ndirs++; dirlist[ndirs] = dir; next }
+    FILENAME != "-" { old[$1] = $2 OFS $3; owner[$1] = dir; next }
+    {
+      for (i = 1; i <= ndirs; i++) if (index($1, dirlist[i] "/") == 1) { d = dirlist[i]; break }
+      if (i > ndirs) next
+      cur[d] = cur[d] $0 "\n"; seen[$1] = 1
+      if (!($1 in old)) { print d, "added", $1; hit[d] = 1 }
+      else if (old[$1] != $2 OFS $3) { print d, "changed", $1; hit[d] = 1 }
+    }
+    END {
+      for (k in old) if (!(k in seen)) { print owner[k], "removed", k; hit[owner[k]] = 1 }
+      for (d in hit) { out = snapof[d] ".new"; printf "dir\t%s\n%s", d, cur[d] > out; close(out) }
+    }' "${snaps[@]}" -
+}
+
+# Turns compare lines into the notice: one line per skill, at most MAX_FILES files each.
+notice() {
+  sort | awk -F '\t' -v max="$MAX_FILES" '
+    {
+      d = $1; rel = substr($3, length(d) + 2); n[d]++
+      item = ($2 == "removed") ? "removed " rel : $2 " " $3
+      if (n[d] <= max) list[d] = (list[d] == "" ? "" : list[d] "; ") item
+    }
+    END {
+      print "skill-watch: a skill this session loaded changed on disk after it was loaded, so the copy in your context is out of date. Read each changed file again before you follow the skill."
+      for (d in list) {
+        name = d; sub(/.*\//, "", name)
+        more = (n[d] > max) ? "; and " (n[d] - max) " more" : ""
+        print "- " name " (" d "): " list[d] more
+      }
+    }'
+}
+
+check() {
+  local input sdir changes f
+  IFS= read -r -d '' input || true
+  [[ "$input" =~ $SESSION_RE ]] || return 0
+  sdir="$ROOT/${BASH_REMATCH[1]}"
+  [[ -d "$sdir" ]] || return 0
+  unchanged_since_mark "$sdir" && return 0
+  log_errors
+  touch "$sdir/.mark"
+  changes="$(compare "$sdir")"
+  [[ -n "$changes" ]] || return 0
+  for f in "$sdir"/*.tsv.new; do
+    if [[ -e "$f" ]]; then mv -f "$f" "${f%.new}" || rm -f "$f" || true; fi
+  done
+  printf '%s\n' "$changes" | notice | jq -Rs '{hookSpecificOutput: {hookEventName: "UserPromptSubmit",
+    additionalContext: rtrimstr("\n")}}'
+}
+
+[[ -e "$ROOT/off" ]] && exit 0
+case "${1:-}" in
+  record) record ;;
+  check) check ;;
+esac

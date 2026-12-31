@@ -1,0 +1,10 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: deny sed -i and perl -i in command position, which edit a file in place from the shell.
+# Quoted text and comments are dropped first, so a commit message, a search pattern or an echo that names them passes. A script file that runs sed -i passes.
+cmd=$(jq -r '.tool_input.command // empty | gsub("(^|[[:space:]])#[^\n]*|\u0027[^\u0027]*\u0027|\"(\\\\.|[^\"\\\\])*\""; "Q")') || exit 0
+[ -n "$cmd" ] || exit 0
+pos='(^|[;&|({`]|[[:space:]](-exec(dir)?|-x|--exec)[[:space:]])[[:space:]]*((do|then|else|if|while|until|!|sudo|xargs|env|command|nohup|nice|caffeinate|stdbuf|exec|time|timeout[[:space:]]+[^[:space:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)([[:space:]]+-[^[:space:]]+)*([[:space:]]+-[^[:space:]]+[[:space:]]+[^-[:space:]][^[:space:]]*)?[[:space:]]+)*([^[:space:];&|()]*/)?'
+opts='([[:space:]]+-[^[:space:]]*)*[[:space:]]+'
+printf '%s\n' "$cmd" | grep -qE "${pos}(g?sed${opts}(-[A-Za-z]*i|--in-place)|perl${opts}-[0-9aclnpsTtuUWwX]*i)" || exit 0
+jq -n '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
+  permissionDecisionReason: "In-place edit blocked: sed -i and perl -i rewrite a file from the shell, where no diff shows the change. Use the Edit tool for a change and the Write tool for a new file. For a bulk change across many files, write a script file with the Write tool and run it. sed and perl that print to stdout still pass."}}'

@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook for Bash: deny git stash writes in a checkout that has other worktrees.
+
+Every worktree of a repo shares one stash list, so a pop or drop there can take another agent's stash.
+The target checkout is the -C path, else the last cd before the call, else the hook's cwd.
+`git stash list` and `git stash show` pass.
+
+Threat model: it catches the stashes agents run by accident or by habit. It reads shell text, so it is not
+a sandbox, and a command built to dodge it can, such as a computed subcommand, an alias defined in the same
+command or a script that runs git stash itself.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import safe_git  # noqa: E402
+from git_words import cd_target, git_call, resolve, segments, words, writes  # noqa: E402
+
+WHY = ("git stash blocked: %s shares its stash list with %d other worktrees, so this can hide, pop or drop "
+       "another agent's work. eng-mode playbooks/specs.md says an agent that stashes in a shared checkout can sweep "
+       "up or hide another agent's files, and its references/coordinating.md says an agent never stashes. "
+       "Commit the work on your own branch instead, or make a fresh worktree with `git -C <repo> worktree add "
+       "<absolute path> <branch>`.")
+
+
+def worktrees(path: str) -> int:
+    try:
+        out = safe_git.run(path, "worktree", "list", "--porcelain").stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return sum(1 for line in out.splitlines() if line.startswith("worktree "))
+
+
+def check(cmd: str, cwd: str) -> str | None:
+    here = cwd
+    for _, seg in segments(cmd):
+        ws = words(seg)
+        moved = cd_target(ws)
+        if moved is not None:
+            here = resolve(here, moved) if here else None
+            continue
+        call = git_call(ws)
+        if not (call and call.sub == "stash" and writes(call)):
+            continue
+        target = resolve(here, call.target) if here else None
+        n = worktrees(target) if target else 0
+        if n > 1:
+            return WHY % (target, n - 1)
+    return None
+
+
+def main() -> int:
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        return 0
+    cmd = (data.get("tool_input") or {}).get("command") or ""
+    why = check(cmd, data.get("cwd") or os.getcwd())
+    if why:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": why}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

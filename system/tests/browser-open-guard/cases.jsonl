@@ -1,0 +1,13 @@
+{"expect":"deny","why":"open -a with a browser","command":"open -a \"Google Chrome\" https://example.com"}
+{"expect":"deny","why":"open -na Ardia","command":"open -na Ardia --args --profile-directory=x"}
+{"expect":"deny","why":"open -a Safari after cd","command":"cd /tmp && open -a Safari file.html"}
+{"expect":"deny","why":"open -g -a Firefox","command":"open -g -a Firefox https://example.com"}
+{"expect":"deny","why":"browser binary run by path","command":"\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\" --new-window https://example.com"}
+{"expect":"deny","why":"browser binary under nohup","command":"nohup /Applications/Chromium.app/Contents/MacOS/Chromium https://example.com &"}
+{"expect":"allow","why":"agent-open-url is the sanctioned opener","command":"agent-open-url -a \"Google Chrome\" https://example.com"}
+{"expect":"allow","why":"ardia-tab is the sanctioned Ardia opener","command":"ardia-tab my-project https://example.com"}
+{"expect":"allow","why":"open -a with a non-browser app","command":"open -a TextEdit"}
+{"expect":"allow","why":"a search for the words","command":"grep -rn \"open -a Safari\" docs/"}
+{"expect":"allow","why":"a commit message naming the rule","command":"git commit -m \"docs: never open -a Safari\""}
+{"expect":"allow","why":"open a file with its default app is not a browser launch by name","command":"open report.pdf"}
+{"expect":"allow","why":"listing the app bundle","command":"ls /Applications/Google\\ Chrome.app/Contents/MacOS/"}

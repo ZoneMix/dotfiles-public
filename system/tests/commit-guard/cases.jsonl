@@ -1,0 +1,59 @@
+{"expect":"deny","why":"ruling 4: --no-verify skips the hooks","command":"git commit --no-verify -m \"fix: x\""}
+{"expect":"deny","why":"ruling 4: -n is --no-verify","command":"git commit -n -m \"fix: x\""}
+{"expect":"deny","why":"ruling 4: -n bundled as -anm","command":"git commit -anm \"fix: x\""}
+{"expect":"deny","why":"ruling 4: --no-verify after -C","command":"git -C /tmp/r commit -a --no-verify -m x"}
+{"expect":"deny","why":"ruling 4: git takes the --no-veri abbreviation","command":"git commit --no-veri -m x"}
+{"expect":"deny","why":"ruling 4: -n after the message in a chain","command":"git add a && git commit -m \"fix: x\" -n"}
+{"expect":"deny","why":"ruling 4: -c core.hooksPath swaps the hooks out","command":"git -c core.hooksPath=/dev/null commit -m x"}
+{"expect":"deny","why":"ruling 4: core.hooksPath through GIT_CONFIG_PARAMETERS","command":"GIT_CONFIG_PARAMETERS=\"'core.hookspath=/dev/null'\" git commit -m x"}
+{"expect":"allow","why":"the n in -mn is the message","command":"git commit -mn"}
+{"expect":"allow","why":"the n in -un is the untracked mode","command":"git commit -un -m \"fix: x\""}
+{"expect":"allow","why":"a message that names -n","command":"git commit -m \"-n is now denied\""}
+{"expect":"allow","why":"-n on git log is a count","command":"git log -n 3 && git commit -m \"fix: x\""}
+{"expect":"deny","why":"ruling 4: a personal path in -m","command":"git commit -m \"docs: see /Users/jdoe/run/out.log\""}
+{"expect":"deny","why":"ruling 4: a personal path in a --message= value","command":"git commit --message=\"docs: see /Users/jdoe/x\""}
+{"expect":"deny","why":"ruling 4: a ledger ID in the heredoc form","command":"git commit -m \"$(cat <<'EOF'\nfix(hooks): close the gap\n\nCloses FU-112.\nEOF\n)\""}
+{"expect":"deny","why":"an AWS account id","command":"git commit -m \"fix: scope the role in 123456789012\""}
+{"expect":"deny","why":"a credential value","command":"git commit -m \"fix: rotate password=Sup3rS3cretValue9\""}
+{"expect":"deny","why":"ruling 4: a -F file with a personal path","cwd":"@WORK@","command":"git commit -F leaky.txt"}
+{"expect":"deny","why":"ruling 4: a ledger ID in a -F - heredoc","command":"git commit -F - <<'EOF'\nfix: close FU-7\nEOF"}
+{"expect":"deny","why":"ruling 4: a denied identity in a trailer","command":"git commit -m \"fix: x\" -m \"Co-authored-by: Denied Person <a@b.c>\""}
+{"expect":"deny","why":"ruling 4: a denied address in any case","command":"git commit -m \"fix: x by DENIED-PERSON@example.invalid\""}
+{"expect":"allow","why":"a clean message","command":"git commit -m \"fix(hooks): deny cd chains\""}
+{"expect":"allow","why":"a clean heredoc message with parentheses","command":"git commit -m \"$(cat <<'EOF'\nfix(hooks): deny cd chains (#12)\n\n1) first step\nEOF\n)\""}
+{"expect":"allow","why":"a clean -F file","cwd":"@WORK@","command":"git commit -F clean.txt"}
+{"expect":"allow","why":"no message to check","command":"git commit --amend --no-edit"}
+{"expect":"allow","why":"git commit quoted in an echo is text","command":"echo \"git commit --no-verify\""}
+{"expect":"allow","why":"a repo path is not a personal path","command":"git commit -m \"docs: fix system/local-bin/prose-lint\""}
+{"expect":"deny","why":"review 8: omz gwip commits with --no-verify","command":"gwip"}
+{"expect":"deny","why":"review 8: an alias chained after another command","command":"git status && gwip"}
+{"expect":"deny","why":"review 8: the g alias expands to git","command":"g commit -n -m x"}
+{"expect":"deny","why":"review 8: gcmsg carries a personal path in its message","command":"gcmsg \"docs: see /Users/jdoe/run/out.log\""}
+{"expect":"allow","why":"review 8: gcmsg with a clean message","command":"gcmsg \"fix(hooks): deny cd chains\""}
+{"expect":"allow","why":"review 8: --no-edit in gcn is not --no-verify","command":"gcn"}
+{"expect":"allow","why":"review 8: an unrelated alias","command":"ll /tmp"}
+{"expect":"deny","why":"review 8: git push --no-verify skips the pre-push hook","command":"git push --no-verify origin main"}
+{"expect":"deny","why":"review 8: git merge --no-verify skips the merge hooks","command":"git -C /tmp/r merge --no-verify feature"}
+{"expect":"deny","why":"review 8: gm alias with --no-verify","command":"gm --no-verify feature"}
+{"expect":"allow","why":"review 8: git push -n is a dry run","command":"git push -n origin main"}
+{"expect":"allow","why":"review 8: git merge -n is --no-stat","command":"git merge -n feature"}
+{"expect":"deny","why":"review 8: bash -c runs a commit with --no-verify","command":"bash -c 'git commit --no-verify -m x'"}
+{"expect":"deny","why":"review 8: sh -c commit with a personal path","command":"sh -c \"git commit -m 'docs: see /Users/jdoe/x'\""}
+{"expect":"allow","why":"review 8: bash -c clean commit","command":"bash -c 'git commit -m \"fix: x\"'"}
+{"expect":"deny","why":"review 8: a printf literal piped into -F - with a ledger ID","command":"printf 'fix: close it\\n\\nCloses FU-112.\\n' | git commit -F -"}
+{"expect":"deny","why":"review 8: printf %s values piped into -F - with a personal path","command":"printf '%s\\n\\n%s\\n' 'docs: x' 'See /Users/jdoe/out.log' | git commit -F -"}
+{"expect":"allow","why":"review 8: a clean printf literal piped into -F -","command":"printf '%s\\n\\n%s\\n' 'fix(hooks): deny cd chains' 'Reads stay allowed.' | git commit -F -"}
+{"expect":"allow","why":"review 8: a clean echo piped into --file=-","command":"echo 'fix: x' | git commit --file=-"}
+{"expect":"deny","why":"review 8: -F - fed by cat cannot be read","command":"cat /tmp/msg.txt | git commit -F -"}
+{"expect":"deny","why":"review 8: -F - from a printf that expands a variable cannot be read","command":"printf '%s\\n' \"$MSG\" | git commit -F -"}
+{"expect":"deny","why":"review 8: -F - with no pipe cannot be read","command":"git commit -F - < /tmp/msg.txt"}
+{"expect":"deny","why":"review 8: a <<< literal into -F - with a ledger ID","command":"git commit -F - <<< \"fix: close FU-9\""}
+{"expect":"allow","why":"review 8: a clean <<< literal into -F -","command":"git commit -q -F - <<<\"fix: x\""}
+{"expect":"deny","why":"review 8: a <<< string that expands a variable cannot be read","command":"git commit -F - <<< \"$MSG\""}
+{"expect":"deny","why":"a git call after if is read (commit --no-verify)","command":"if git commit --no-verify -m 'fix: skip the hooks'; then :; fi"}
+{"expect":"deny","why":"a git call after while is read (commit --no-verify)","command":"while git commit --no-verify -m 'fix: skip the hooks'; do :; done"}
+{"expect":"deny","why":"a git call after until is read (commit --no-verify)","command":"until git commit --no-verify -m 'fix: skip the hooks'; do :; done"}
+{"expect":"deny","why":"a git call after elif is read (commit --no-verify)","command":"if false; then :; elif git commit --no-verify -m 'fix: skip the hooks'; then :; fi"}
+{"expect":"deny","why":"a git call after then is read (commit --no-verify)","command":"if true; then git commit --no-verify -m 'fix: skip the hooks'; fi"}
+{"expect":"deny","why":"a git call after do is read (commit --no-verify)","command":"for i in 1; do git commit --no-verify -m 'fix: skip the hooks'; done"}
+{"expect":"deny","why":"a git call after ! is read (commit --no-verify)","command":"! git commit --no-verify -m 'fix: skip the hooks'"}

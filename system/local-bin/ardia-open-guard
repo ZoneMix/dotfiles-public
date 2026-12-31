@@ -1,0 +1,24 @@
+#!/bin/sh
+# Claude Code PreToolUse hook for Bash: deny `ardia browse open` (goto, navigate, visit), `tab new` and
+# `window new`, which let Ardia pick the window, often the owner's own, and raw `ardia call profiles.create`
+# and `windows.create`, which made a profile per lane and a window per open.
+cmd=$(jq -r '.tool_input.command // empty')
+[ -n "$cmd" ] || exit 0
+printf '%s\n' "$cmd" | grep -qE '(^|[;&|[:space:]])git[^;&|]*[[:space:]]commit[[:space:]]' && exit 0
+opt='([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*'
+lead='(^|[;&|({`]|\$\(|(exec|command|timeout|env|nohup|then|do|else|xargs)[[:space:]][^;&|]*)[[:space:]]*'
+help='(^|[[:space:]])(--help|-h)([[:space:]]|$)'
+deny() {
+  jq -n --arg why "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $why}}'
+  exit 0
+}
+tools="Get the project's one profile with \`ardia-profile <project>\` (a test identity that needs its own session: \`ardia-profile <project> --isolated --reason \"<test identity>\"\`), and open pages as tabs in its agent window with \`ardia-tab <project> <url>\`."
+
+printf '%s\n' "$cmd" | grep -E "${lead}ardia${opt}[[:space:]]+call${opt}[[:space:]]+(profiles\.create|windows\.create)([[:space:]]|\$)" |
+  grep -qvE "$help" &&
+  deny "Blocked raw \`ardia call profiles.create\` or \`windows.create\`: agents made a profile per lane and a window per open. $tools A second window is only for two pages side by side: \`ARDIA_TAB_NEW_WINDOW=side-by-side ardia-tab ...\`."
+
+printf '%s\n' "$cmd" | grep -E "${lead}ardia[[:space:]]+browse${opt}[[:space:]]+(open|goto|navigate|visit|tab[[:space:]]+new|window[[:space:]]+new)([[:space:]]|\$)" |
+  grep -qvE "$help" &&
+  deny "Blocked \`ardia browse open\` (goto, navigate, visit), \`tab new\` or \`window new\`: Ardia puts that tab in its focused window, the owner's own, or in a window of its choosing, even from a session bound to a tab of yours, and --profile lets Ardia pick the window. $tools Then bind with \`ardia browse --session <name> tab <tab-id>\` and load later pages with \`ardia call tabs.navigate -p tab=<tab-id> -p url=<url>\`."
+exit 0

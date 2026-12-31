@@ -1,0 +1,9 @@
+{"expect":"deny","why":"pkill over plain ssh","command":"ssh -o BatchMode=yes testhost 'pkill -f \"worker\"'"}
+{"expect":"deny","why":"killall after a pipe","command":"ps aux | grep -c node && killall node"}
+{"expect":"deny","why":"pkill under sudo","command":"sudo pkill -9 Ardia"}
+{"expect":"deny","why":"pkill inside a command substitution","command":"echo $(pkill -f example-job)"}
+{"expect":"allow","why":"a search for the word, quoted on its own","command":"grep -rln 'pkill' --include='*.sh' . | head"}
+{"expect":"allow","why":"an alternation pattern naming both words","command":"grep -n -i 'pkill\\|killall' notes.md"}
+{"expect":"allow","why":"a log line that names the command in prose","command":"printf '%s\\n' \"Never run pkill -f here\" >> decisions.tsv"}
+{"expect":"allow","why":"stop-pid by recorded PID","command":"lib/stop-pid /tmp/lane lane-x 4242"}
+{"expect":"allow","why":"kill of one PID","command":"kill 4242"}

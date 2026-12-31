@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Give focus straight back when a browser an agent started comes to the front, for openers that cannot open
+# in the background (a sign-in tool's own Chrome, a running Chrome given a new window).
+#   agent-focus-guard start --app NAME [--pid PID]...   print a guard label; from now on, while the guard runs,
+#                                                       an app NAME process that was not running at start, or
+#                                                       a listed PID, that comes to the front hands it back
+#   agent-focus-guard stop LABEL                        end the guard and print what it gave back
+#   agent-focus-guard on-front-agent-app                for an always-on yabairc signal you add, for agent-only
+#                                                       browsers such as Playwright's Chrome for Testing
+# Two yabai signals do the work: window_focused keeps the last window the owner focused, and
+# application_front_switched hands the front straight back to it. A switch made while the mouse is on the agent
+# display counts as the owner's own click and is left alone. A signal whose guard is gone removes itself when it fires.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+STATE_DIR=${AGENT_FOCUS_GUARD_STATE:-$HOME/.local/state/agent-focus-guard}
+
+usage() { sed -n '2,13p' "$0" >&2; exit 64; }
+
+start() {
+  local app="" pids=() label state focused
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --app) app=${2:?}; shift 2 ;;
+      --pid) pids+=("${2:?}"); shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$app" ] || usage
+  mkdir -p "$STATE_DIR"
+  label="agent-focus-guard-$$-$RANDOM"
+  state="$STATE_DIR/$label"
+  {
+    printf 'app %s\n' "$app"
+    pgrep -x "$app" | sed 's/^/old /' || true
+    for pid in ${pids[@]+"${pids[@]}"}; do printf 'agent %s\n' "$pid"; done
+  } > "$state"
+  focused=$(yabai -m query --windows --window 2>/dev/null | jq -r '"\(.id) \(.pid)"' || true)
+  [ -z "$focused" ] || echo "$focused" > "$state.last"
+  yabai -m signal --add event=window_focused label="$label-w" action="$HERE/agent-focus-guard on-focus $label"
+  yabai -m signal --add event=application_front_switched label="$label" action="$HERE/agent-focus-guard on-front $label"
+  echo "$label"
+}
+
+stop() {
+  local label=${1:?}
+  yabai -m signal --remove "$label" 2>/dev/null || true
+  yabai -m signal --remove "$label-w" 2>/dev/null || true
+  [ ! -s "$STATE_DIR/$label.log" ] || sed "s/^/agent-focus-guard: /" "$STATE_DIR/$label.log" >&2
+  rm -f "${STATE_DIR:?}/$label" "${STATE_DIR:?}/$label".*
+}
+
+# Returns 1 and removes the signals of a guard whose state is gone.
+guard_alive() {
+  [ -f "$STATE_DIR/$1" ] && return 0
+  yabai -m signal --remove "$1" 2>/dev/null || true
+  yabai -m signal --remove "$1-w" 2>/dev/null || true
+  return 1
+}
+
+is_agent_pid() {
+  local state=$1 pid=$2 app
+  grep -qx "agent $pid" "$state" && return 0
+  grep -qx "old $pid" "$state" && return 1
+  app=$(sed -n 's/^app //p' "$state")
+  [ "$(ps -o comm= -p "$pid" 2>/dev/null | sed 's|.*/||')" = "$app" ]
+}
+
+on_focus() {
+  local label=${1:?} wid=${YABAI_WINDOW_ID:-} pid
+  guard_alive "$label" || return 0
+  [ -n "$wid" ] || return 0
+  pid=$(yabai -m query --windows --window "$wid" 2>/dev/null | jq -r .pid) || return 0
+  is_agent_pid "$STATE_DIR/$label" "$pid" || echo "$wid $pid" > "$STATE_DIR/$label.last"
+}
+
+app_of() { ps -o comm= -p "$1" 2>/dev/null | sed 's|.*/||'; }
+
+# Prints the pids of the first few visible apps, front to back. The app behind the agent browser is the one
+# the owner was in; yabai's own recent-process id misses apps whose windows it cannot see, some chat apps among them.
+front_pids() {
+  lsappinfo visibleProcessList | grep -oE 'ASN:0x[0-9a-f]+-0x[0-9a-f]+' | head -4 | while read -r asn; do
+    lsappinfo info -only pid "$asn" | sed -n 's/.*pid = \([0-9][0-9]*\).*/\1/p'
+  done
+}
+
+# Focuses the owner's window in the app with pid $2: the last one guard $1 saw them focus, else yabai's focused
+# or previously focused window, else the app itself through open(1), which brings back its key window.
+give_back() {
+  local label=$1 pid=$2 wid="" lpid="" sel bundle
+  for sel in last focused recent; do
+    case "$sel" in
+      last) { [ -n "$label" ] && read -r wid lpid < "$STATE_DIR/$label.last"; } 2>/dev/null || continue ;;
+      focused) read -r wid lpid < <(yabai -m query --windows --window 2>/dev/null | jq -r '"\(.id) \(.pid)"') || continue ;;
+      recent) read -r wid lpid < <(yabai -m query --windows --window recent 2>/dev/null | jq -r '"\(.id) \(.pid)"') || continue ;;
+    esac
+    if [ "$lpid" = "$pid" ] && yabai -m window --focus "$wid" 2>/dev/null; then
+      echo "window $wid"
+      return 0
+    fi
+  done
+  bundle=$(ps -o comm= -p "$pid" 2>/dev/null | sed -n 's|\(.*\.app\)/Contents/MacOS/.*|\1|p')
+  [ -n "$bundle" ] && open -a "$bundle" && echo "app $bundle"
+}
+
+stamp() { perl -MTime::HiRes=time -MPOSIX=strftime -e '$t = time; printf "%s.%03dZ", strftime("%Y-%m-%dT%H:%M:%S", gmtime $t), ($t - int $t) * 1000'; }
+
+# Hands the front back from agent pid $2 to the first app behind it that predicate $3 does not claim, unless
+# the mouse is on the agent display. Logs to $1.
+hand_back() {
+  local log=$1 now=$2 is_agent=$3 t0 pid prev="" how
+  t0=$(stamp)
+  ! "$HERE/agent-display" mouse-on 2>/dev/null || return 0
+  for pid in $(front_pids); do
+    [ "$pid" = "$now" ] || "$is_agent" "$pid" || { prev=$pid; break; }
+  done
+  [ -n "$prev" ] || return 0
+  how=$(give_back "${GUARD_LABEL:-}" "$prev") || how="nothing (pid $prev has no app bundle)"
+  printf '%s agent pid %s came to the front; gave it back to %s (%s) at %s\n' "$t0" "$now" "$(app_of "$prev")" \
+    "$how" "$(stamp)" >> "$log"
+}
+
+on_front() {
+  local label=${1:?} now=${YABAI_PROCESS_ID:-}
+  guard_alive "$label" || return 0
+  [ -n "$now" ] || return 0
+  GUARD_STATE="$STATE_DIR/$label" GUARD_LABEL=$label
+  run_agent_pid "$now" || return 0
+  hand_back "$GUARD_STATE.log" "$now" run_agent_pid
+}
+
+run_agent_pid() { is_agent_pid "$GUARD_STATE" "$1"; }
+
+agent_only_app() { [[ "$(app_of "$1")" =~ $AGENT_APPS_RE ]]; }
+
+# For an always-on yabairc signal, covering agent-only browsers (agent-display agent-apps).
+on_front_agent_app() {
+  local now=${YABAI_PROCESS_ID:-}
+  [ -n "$now" ] || return 0
+  AGENT_APPS_RE=$("$HERE/agent-display" agent-apps)
+  agent_only_app "$now" || return 0
+  mkdir -p "$STATE_DIR"
+  hand_back "$STATE_DIR/global.log" "$now" agent_only_app
+}
+
+cmd=${1:-}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+  start) start "$@" ;;
+  stop) stop "$@" ;;
+  on-front) on_front "$@" ;;
+  on-focus) on_focus "$@" ;;
+  on-front-agent-app) on_front_agent_app ;;
+  *) usage ;;
+esac

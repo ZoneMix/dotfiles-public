@@ -1,0 +1,3 @@
+fix(aws): scope the role
+
+Account 123456789012 no longer trusts the build role.

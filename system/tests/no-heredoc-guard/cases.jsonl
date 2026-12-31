@@ -1,0 +1,20 @@
+{"expect": "deny", "why": "quoted heredoc writing a script", "command": "cat > /tmp/x.py <<'EOF'\nprint(1)\nEOF"}
+{"expect": "deny", "why": "bare heredoc into an interpreter", "command": "python3 - <<EOF\nprint(1)\nEOF"}
+{"expect": "deny", "why": "tab-stripping heredoc", "command": "cat <<-EOF\n\tx\nEOF"}
+{"expect": "deny", "why": "double-quoted delimiter", "command": "bash <<\"END\"\necho hi\nEND"}
+{"expect": "deny", "why": "backslash-quoted delimiter", "command": "ssh host bash <<\\EOF\nid\nEOF"}
+{"expect": "deny", "why": "space before the delimiter", "command": "cat << EOF > /tmp/notes.md\nx\nEOF"}
+{"expect": "deny", "why": "a PR body is not a commit message", "command": "gh pr create --title t --body \"$(cat <<'EOF'\nbody\nEOF\n)\""}
+{"expect": "deny", "why": "a separate heredoc after a commit", "command": "git commit -m x && cat <<EOF > /tmp/x\ny\nEOF"}
+{"expect": "allow", "why": "plain command", "command": "ls -la"}
+{"expect": "allow", "why": "commit message heredoc", "command": "git commit -m \"$(cat <<'EOF'\nfix: thing\nEOF\n)\""}
+{"expect": "allow", "why": "commit with -c flags and a heredoc message", "command": "git -c user.name=\"A Person\" -c user.email=person@example.com commit -q -F - <<EOF\nfix: thing\nEOF"}
+{"expect": "allow", "why": "here-string", "command": "cat <<< \"one line\""}
+{"expect": "allow", "why": "arithmetic shift", "command": "echo $((1<<3))"}
+{"expect": "allow", "why": "less-than comparison", "command": "test 1 -lt 2 && echo ok"}
+{"expect": "deny", "why": "empty single-quoted here-string", "command": "python3 /tmp/fix.py <<<''"}
+{"expect": "deny", "why": "empty double-quoted here-string after a space", "command": "cat <<< \"\" > /tmp/x"}
+{"expect": "deny", "why": "here-string with nothing after it", "command": "python3 - <<<"}
+{"expect": "deny", "why": "empty here-string before a pipe", "command": "python3 - <<<'' | tail -1"}
+{"expect": "allow", "why": "here-string of a variable", "command": "jq -r .a <<< \"$line\""}
+{"expect": "allow", "why": "here-string of a quoted word starting with quotes", "command": "grep -c x <<<\"''\""}

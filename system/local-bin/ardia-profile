@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# The one supported way for an agent to get an Ardia profile. Each project has one, sharing the owner's data.
+#   ardia-profile PROJECT                print the project's profile id
+#   ardia-profile PROJECT --isolated --reason WHY [--name NAME]
+#                                        print a profile that shares nothing, for a test identity that needs
+#                                        its own session; reuses NAME when it exists, and logs every call
+#   ardia-profile PROJECT --create       make the project's shared profile, only when it has none
+#   ardia-profile check PROFILE_ID       exit 0 for a project's profile or one that shares nothing
+#   ardia-profile list                   the projects and the isolated-profile log
+# PROJECT is a key of ~/.agents/ardia-profiles.json, such as my-project ("My Project" works too).
+# Exit codes: 2 Ardia unreachable, 3 refused, 64 usage.
+set -euo pipefail
+MAP=${ARDIA_PROFILES_MAP:-$HOME/.agents/ardia-profiles.json}
+STATE=${ARDIA_PROFILE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/ardia-profile}
+LOCAL_MAP=$STATE/projects.json
+LOG=$STATE/isolated.jsonl
+WHY_ONE="One profile per project keeps agent pages as tabs in one window."
+
+usage() { sed -n '2,11p' "$0" >&2; exit 64; }
+refuse() { echo "ardia-profile: $*" >&2; exit 3; }
+key_of() { printf '%s' "$1" | tr '[:upper:]_ ' '[:lower:]--'; }
+
+projects() {
+  local maps=() m
+  for m in "$MAP" "$LOCAL_MAP"; do [ -f "$m" ] && maps+=("$m"); done
+  if [ "${#maps[@]}" -eq 0 ]; then echo '{}'; else jq -s 'add' "${maps[@]}"; fi
+}
+
+profiles() {
+  ardia call profiles.list --json 2> /dev/null || { echo "ardia-profile: Ardia is not reachable" >&2; return 2; }
+}
+
+lock() {
+  mkdir -p "$STATE"
+  local lock=$STATE/lock tries=0
+  until mkdir "$lock" 2> /dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 300 ] || rmdir "$lock" 2> /dev/null || true
+    sleep 0.1
+  done
+  trap 'rmdir "'"$lock"'" 2> /dev/null || true' EXIT
+}
+
+project_id() { projects | jq -r --arg k "$1" '.[$k].id // empty'; }
+
+lookup() {
+  local key=$1 id list
+  id=$(project_id "$key")
+  [ -n "$id" ] || refuse "project $key has no Ardia profile. Known: $(projects | jq -r 'keys | join(", ")'). A new project makes its one profile with: ardia-profile $key --create"
+  list=$(profiles) || exit 2
+  jq -e --arg id "$id" 'any(.[]; .id == $id)' <<< "$list" > /dev/null ||
+    refuse "project $key maps to $id, which Ardia no longer has; fix $MAP"
+  echo "$id"
+}
+
+create_shared() {
+  local key=$1 name=${2:-"$1 agents"} id list out
+  lock
+  id=$(project_id "$key")
+  [ -z "$id" ] || refuse "project $key already has profile $id; use it with ardia-profile $key. $WHY_ONE"
+  list=$(profiles) || exit 2
+  id=$(jq -r --arg n "$name" 'first(.[] | select((.name | ascii_downcase) == ($n | ascii_downcase)) | .id) // empty' <<< "$list")
+  [ -z "$id" ] || refuse "Ardia already has profile $id named \"$name\"; add it to $MAP as $key instead of making another"
+  out=$(ardia call profiles.create -p name="$name" -p color=neutral -p shareDataWith=default --json)
+  id=$(jq -r '.id // .profile.id // empty' <<< "$out")
+  [ -n "$id" ] || refuse "profiles.create returned no id: $out"
+  [ -f "$LOCAL_MAP" ] || echo '{}' > "$LOCAL_MAP"
+  jq --arg k "$key" --arg id "$id" --arg n "$name" '. + {($k): {id: $id, name: $n}}' "$LOCAL_MAP" > "$LOCAL_MAP.new"
+  mv "$LOCAL_MAP.new" "$LOCAL_MAP"
+  echo "ardia-profile: made $id \"$name\" and recorded it in $LOCAL_MAP" >&2
+  echo "$id"
+}
+
+isolated() {
+  local key=$1 reason=$2 name=$3 list found id action
+  [ -n "${reason//[[:space:]]/}" ] || { echo "ardia-profile: --isolated needs --reason naming the test identity" >&2; exit 64; }
+  [ -n "$name" ] || name="isolated-$key-$(date -u +%m%d-%H%M%S)"
+  lock
+  list=$(profiles) || exit 2
+  found=$(jq -c --arg n "$name" 'first(.[] | select(.name == $n)) // empty' <<< "$list")
+  if [ -n "$found" ]; then
+    jq -e '(.sharesDataWith // []) | length == 0' <<< "$found" > /dev/null ||
+      refuse "profile \"$name\" shares the owner's data, so a test sign-in there would replace theirs; pick another --name"
+    id=$(jq -r .id <<< "$found")
+    action=reused
+  else
+    id=$(ardia call profiles.create -p name="$name" -p color=neutral --json | jq -r '.id // .profile.id // empty')
+    [ -n "$id" ] || refuse "profiles.create returned no id for \"$name\""
+    action=created
+  fi
+  jq -cn --arg at "$(date -u +%FT%TZ)" --arg p "$key" --arg id "$id" --arg n "$name" --arg r "$reason" \
+    --arg a "$action" --arg cwd "$PWD" '{at: $at, project: $p, id: $id, name: $n, reason: $r, action: $a, cwd: $cwd}' >> "$LOG"
+  echo "$id"
+}
+
+check() {
+  local id=$1 list found
+  if projects | jq -e --arg id "$id" 'any(.[]; .id == $id)' > /dev/null; then echo project; return 0; fi
+  list=$(profiles) || exit 2
+  found=$(jq -c --arg id "$id" 'first(.[] | select(.id == $id)) // empty' <<< "$list")
+  [ -n "$found" ] || refuse "Ardia has no profile $id"
+  if jq -e '(.default | not) and ((.sharesDataWith // []) | length == 0)' <<< "$found" > /dev/null; then
+    echo isolated
+    return 0
+  fi
+  refuse "$id ($(jq -r .name <<< "$found")) is not a project's agent profile. Work signed in as the owner uses ardia-profile <project>; a test identity uses ardia-profile <project> --isolated --reason \"<test identity>\". $WHY_ONE"
+}
+
+[ $# -ge 1 ] || usage
+case "$1" in
+  -h | --help) usage ;;
+  list)
+    projects
+    [ ! -f "$LOG" ] || tail -n 20 "$LOG"
+    exit 0 ;;
+  check)
+    [ $# -eq 2 ] || usage
+    check "$2"
+    exit 0 ;;
+esac
+
+KEY=$(key_of "$1")
+shift
+MODE=lookup REASON="" NAME="" HAVE_REASON=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --isolated) MODE=isolated ;;
+    --create) MODE=create ;;
+    --reason) [ $# -ge 2 ] || usage; REASON=$2; HAVE_REASON=1; shift ;;
+    --name) [ $# -ge 2 ] || usage; NAME=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+case "$MODE" in
+  lookup) [ "$HAVE_REASON" = 0 ] && [ -z "$NAME" ] || usage; lookup "$KEY" ;;
+  create) [ "$HAVE_REASON" = 0 ] || usage; create_shared "$KEY" "$NAME" ;;
+  isolated) isolated "$KEY" "$REASON" "$NAME" ;;
+esac

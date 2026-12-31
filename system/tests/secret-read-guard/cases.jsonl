@@ -1,0 +1,91 @@
+{"expect": "allow", "why": "a grep for a user_id column is not an id file", "tool": "Bash", "command": "grep -n user_id src/models.py"}
+{"expect": "deny", "why": "grep of a PoC params file", "tool": "Bash", "command": "grep EXAMPLE params.env"}
+{"expect": "deny", "why": "cat of a .env file", "tool": "Bash", "command": "cat project/.env"}
+{"expect": "deny", "why": "sourcing a params file in a traced shell", "tool": "Bash", "command": "set -x; . ./params.env; run-poc"}
+{"expect": "allow", "why": "the sanctioned key-and-length print", "tool": "Bash", "command": "awk -F= '{print $1, length($2)}' params.env"}
+{"expect": "deny", "why": "Read tool on a .env file", "tool": "Read", "file_path": "/Users/x/project/.env"}
+{"expect": "allow", "why": "Read of an .env.example template", "tool": "Read", "file_path": "/Users/x/project/.env.example"}
+{"expect": "deny", "why": "echo of the EXAMPLE credential", "tool": "Bash", "command": "echo \"$EXAMPLE_OAUTH\""}
+{"expect": "deny", "why": "printenv of the EXAMPLE credential", "tool": "Bash", "command": "printenv EXAMPLE_OAUTH"}
+{"expect": "allow", "why": "a client id split", "tool": "Bash", "command": "CID=\"${EXAMPLE_OAUTH%%:*}\"; CSEC=\"${EXAMPLE_OAUTH#*:}\""}
+{"expect": "deny", "why": "printing an access token", "tool": "Bash", "command": "python3 example-cli.py --access-token"}
+{"expect": "allow", "why": "handing the token to another program", "tool": "Bash", "command": "curl -s -H \"Authorization: Bearer $(python3 example-cli.py --access-token)\" https://api.example.com/v1/profile | jq .name"}
+{"expect":"allow","why":"a grep for the words process.env in source","tool":"Bash","command":"grep -n \"process.env\" src/config/dbconfig.js"}
+{"expect":"allow","why":"sed text that names a finding_id field","tool":"Bash","command":"sed \"s/finding_id: old/finding_id: new/\" note.md"}
+{"expect":"allow","why":"a count of matching keys prints no value","tool":"Bash","command":"grep -c \"^EXAMPLE_OAUTH=\" app.env"}
+{"expect":"deny","why":"a grep of the credential line in an .env file prints it","tool":"Bash","command":"grep \"^EXAMPLE_OAUTH=\" app.env"}
+{"expect":"allow","why":"key names only from an .env file","tool":"Bash","command":"cut -d= -f1 ~/.config/app/config.env | head"}
+{"expect":"allow","why":"a printf writing a script that splits the credential","tool":"Bash","command":"printf \"%s\\n\" 'CID=\"${EXAMPLE_OAUTH%%:*}\"' > run.sh"}
+{"expect":"allow","why":"sourcing a plain .env of window ids is not banned","tool":"Bash","command":"source out/window.env; ardia call windows.close -p window=$WID"}
+{"expect":"deny","why":"review item 5: a commit before a cat no longer exempts the cat","tool":"Bash","command":"git commit -m x; cat .env"}
+{"expect":"deny","why":"review item 5: a $(...) in a commit message still runs","tool":"Bash","command":"git commit -m \"$(cat .env)\""}
+{"expect":"allow","why":"review item 5: heredoc commit message text naming .env","tool":"Bash","command":"git commit -m \"$(cat <<'EOF'\ndocs: never cat .env; use wc -c\nEOF\n)\""}
+{"expect":"deny","why":"review item 5: echo of a captured .env prints it","tool":"Bash","command":"echo \"$(cat .env)\""}
+{"expect":"deny","why":"review item 5: an assignment captures and keeps it","tool":"Bash","command":"X=$(cat .env)"}
+{"expect":"deny","why":"review item 5: echo of a captured access token","tool":"Bash","command":"echo \"$(python3 example-cli.py --access-token)\""}
+{"expect":"deny","why":"review item 5: an access token kept in a variable","tool":"Bash","command":"TOKEN=$(python3 example-cli.py --access-token)"}
+{"expect":"allow","why":"the sanctioned token capture without quotes","tool":"Bash","command":"curl -s -H Authorization:Bearer$(python3 example-cli.py --access-token) https://api.example.com/v1/profile"}
+{"expect":"deny","why":"review item 11: rg -L follows symlinks and prints","tool":"Bash","command":"rg -L EXAMPLE project/.env"}
+{"expect":"allow","why":"review item 11: grep -L stays count-only","tool":"Bash","command":"grep -L EXAMPLE project/.env"}
+{"expect":"allow","why":"rg -c counts","tool":"Bash","command":"rg -c EXAMPLE project/.env"}
+{"expect":"deny","why":"review item 11: .env.local is an .env file","tool":"Bash","command":"cat .env.local"}
+{"expect":"deny","why":"review item 11: .env.production under a path","tool":"Bash","command":"head -5 web/.env.production"}
+{"expect":"deny","why":"review item 11: Read of .env.development.local","tool":"Read","file_path":"/Users/x/web/.env.development.local"}
+{"expect":"allow","why":"review item 11: .env.sample stays readable","tool":"Bash","command":"cat web/.env.sample"}
+{"expect":"allow","why":"review item 11: .env.template stays readable","tool":"Bash","command":"cat .env.template"}
+{"expect":"allow","why":"review item 11: .env.example stays readable","tool":"Bash","command":"cat .env.example"}
+{"expect":"allow","why":"a vite.env.ts source file is not an .env file","tool":"Bash","command":"cat src/vite.env.ts"}
+{"expect":"deny","why":"a cat run over ssh still prints into the transcript","tool":"Bash","command":"ssh -o BatchMode=yes host 'cat ~/app/params.env'"}
+{"expect":"deny","why":"a remote chain after cd still prints","tool":"Bash","command":"ssh host 'cd ~/app; grep EXAMPLE app/config/app.env'"}
+{"expect":"deny","why":"bash -lc runs its script here","tool":"Bash","command":"bash -lc \"tail -3 .env\""}
+{"expect":"deny","why":"a remote commit does not exempt the cat after it","tool":"Bash","command":"ssh host 'git commit -m x; cat .env'"}
+{"expect":"allow","why":"a remote count prints no value","tool":"Bash","command":"ssh host 'grep -c ^EXAMPLE_OAUTH= ~/app/app.env'"}
+{"expect":"allow","why":"ssh options with values are not the host","tool":"Bash","command":"ssh -p 2222 -i ~/.ssh/id host uptime"}
+{"expect":"allow","why":"key names through a pipe into cut -d= -f1","tool":"Bash","command":"grep OPENAI project/.env | cut -d= -f1"}
+{"expect":"allow","why":"grep -o of an anchored key-name pattern prints names only","tool":"Bash","command":"ssh host 'grep -ohE \"^[A-Z_]*TOKEN[A-Z_]*=\" ~/app/app.env'"}
+{"expect":"deny","why":"grep -o of a pattern that runs past the = prints the value","tool":"Bash","command":"grep -oE \"^TOKEN=.*\" project/.env"}
+{"expect":"allow","why":"value lengths through a pipe into awk length","tool":"Bash","command":"grep ^KEY= project/.env | awk -F= '{print \"len=\" length($2)}'"}
+{"expect":"deny","why":"awk printing the value field after a pipe","tool":"Bash","command":"grep ^KEY= project/.env | awk -F= '{print $2}'"}
+{"expect":"allow","why":"the key-and-length awk in double quotes, as sent over ssh","tool":"Bash","command":"awk -F= \"{print \\$1, length(\\$2)}\" params.env"}
+{"expect":"deny","why":"an awk pattern with no action prints whole lines","tool":"Bash","command":"awk -F= 'length($2) > 5' params.env"}
+{"expect":"deny","why":"a bare awk print prints the line","tool":"Bash","command":"awk -F= '{print; n=length($2)}' params.env"}
+{"expect":"deny","why":"output sent to stderr still reaches the transcript","tool":"Bash","command":"cat project/.env >&2"}
+{"expect":"deny","why":"only stderr goes to /dev/null","tool":"Bash","command":"cat project/.env 2>/dev/null"}
+{"expect":"allow","why":"sed -i edits the file in place and prints nothing","tool":"Bash","command":"sed -i \"/^EXAMPLE_URL=/d\" params.env"}
+{"expect":"deny","why":"awk $1 without -F= is the whole KEY=value line","tool":"Bash","command":"awk '{print $1, length($2)}' project/.env"}
+{"expect":"allow","why":"sourcing a process substitution loads, as sourcing a plain .env does","tool":"Bash","command":"set -a; . <(grep \"^EXAMPLE_\" ~/app/app.env); set +a; run-poc"}
+{"expect":"allow","why":"a value piped from one host to another never reaches the transcript","tool":"Bash","command":"ssh a 'grep ^EXAMPLE_OAUTH= ~/app/app.env | cut -d= -f2-' | ssh b 'IFS= read -r C; run'"}
+{"expect":"deny","why":"review item 5: a value captured into a variable","tool":"Bash","command":"K=$(grep ^KEY= project/.env | cut -d= -f2-)"}
+{"expect":"allow","why":"a later stage sends the output to /dev/null","tool":"Bash","command":"grep ^KEY= project/.env | tail -n +2 >/dev/null"}
+{"expect":"deny","why":"a later stage that prints still prints","tool":"Bash","command":"grep ^KEY= project/.env | tail -n +1"}
+{"expect":"deny","why":"a glob that names .env.local in the cwd","tool":"Bash","cwd":"@WORK@","command":"cat .env*"}
+{"expect":"deny","why":"a glob under a path names a params file","tool":"Bash","cwd":"@WORK@","command":"head -3 web/*.env"}
+{"expect":"deny","why":"a glob after a cd is read from where the cd went","tool":"Bash","cwd":"/tmp","command":"cd @WORK@/web && cat *params*"}
+{"expect":"allow","why":"a glob that names only Markdown files","tool":"Bash","cwd":"@WORK@","command":"cat docs/*.md"}
+{"expect":"allow","why":"a glob that names only .env.example","tool":"Bash","cwd":"@WORK@","command":"cat .env.e*"}
+{"expect":"allow","why":"wc of a glob of .env files prints counts","tool":"Bash","cwd":"@WORK@","command":"wc -l .env*"}
+{"expect":"deny","why":"tr reads the .env file through a < redirect","tool":"Bash","command":"tr -d x < .env"}
+{"expect":"deny","why":"a < redirect with no space","tool":"Bash","command":"cat <project/.env"}
+{"expect":"deny","why":"grep with its file on a < redirect","tool":"Bash","command":"grep EXAMPLE < app/config/app.env"}
+{"expect":"allow","why":"a < redirect from a plain file","tool":"Bash","command":"tr -d x < notes.txt"}
+{"expect":"deny","why":"paste prints the .env file","tool":"Bash","command":"paste -sd, project/.env"}
+{"expect":"deny","why":"git show of a secret path at a revision","tool":"Bash","command":"git show HEAD~1:project/.env"}
+{"expect":"deny","why":"git show of a params file in the index","tool":"Bash","command":"git -C /tmp/r show :params.env"}
+{"expect":"allow","why":"git cat-file -s gives the size only","tool":"Bash","command":"git cat-file -s main:project/.env"}
+{"expect":"allow","why":"git show of a source file","tool":"Bash","command":"git show HEAD:src/app.py"}
+{"expect":"allow","why":"git show of .env.example","tool":"Bash","command":"git show HEAD:.env.example"}
+{"expect":"allow","why":"git show of a secret path counted by wc","tool":"Bash","command":"git show HEAD:project/.env | wc -l"}
+{"expect":"deny","why":"env piped to grep for EXAMPLE prints EXAMPLE_OAUTH","tool":"Bash","command":"env | grep EXAMPLE"}
+{"expect":"deny","why":"printenv piped to grep -i","tool":"Bash","command":"printenv | grep -i example"}
+{"expect":"deny","why":"env piped to grep -E with an alternation","tool":"Bash","command":"env | grep -E '^(EXAMPLE|OTHER)_'"}
+{"expect":"deny","why":"env piped to awk with a matching regex","tool":"Bash","command":"env | awk '/OAUTH/'"}
+{"expect":"deny","why":"env piped to sort then grep","tool":"Bash","command":"env | sort | grep EXAMPLE_OAUTH"}
+{"expect":"allow","why":"env piped to grep for an unrelated variable","tool":"Bash","command":"env | grep -E '^(PATH|HOME)='"}
+{"expect":"allow","why":"env piped to grep -c counts","tool":"Bash","command":"env | grep -c EXAMPLE"}
+{"expect":"allow","why":"env piped to grep then cut -d= -f1 prints names","tool":"Bash","command":"env | grep EXAMPLE | cut -d= -f1"}
+{"expect":"allow","why":"env piped to grep -v drops lines","tool":"Bash","command":"env | grep -v EXAMPLE"}
+{"expect":"allow","why":"env running a command is not a dump","tool":"Bash","command":"env FOO=1 make | grep EXAMPLE"}
+{"expect":"allow","why":"a sed s/=.*/ after grep is no /regex/ filter","tool":"Bash","command":"env | grep -E '^(AWS_PROFILE|AWS_REGION)=' | sed -E 's/=.*/=<set>/'"}
+{"expect":"allow","why":"sed s/=.*// strips every value","tool":"Bash","command":"env | grep EXAMPLE | sed 's/=.*//'"}
+{"expect":"deny","why":"sed s/=(.*)/=\\1/ keeps the value","tool":"Bash","command":"env | grep EXAMPLE | sed -E 's/=(.*)/=\\1/'"}
+{"expect":"deny","why":"sed -n with a matching address prints the line","tool":"Bash","command":"env | sed -n '/EXAMPLE_OA/p'"}

@@ -1,0 +1,5 @@
+fix(hooks): deny a cd-chained git write
+
+A failed cd let the write run in another checkout, so the hook now asks for git -C.
+
+Refs: #12

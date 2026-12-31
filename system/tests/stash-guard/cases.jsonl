@@ -1,0 +1,20 @@
+{"expect":"deny","why":"bare git stash in a repo with a linked worktree","cwd":"@SHARED@","command":"git stash"}
+{"expect":"deny","why":"-C names the shared checkout","cwd":"@SOLO@","command":"git -C @SHARED@ stash pop"}
+{"expect":"deny","why":"the linked worktree shares the same stash list","cwd":"@SOLO@","command":"cd @SHARED_WT@ && git stash push -m wip"}
+{"expect":"deny","why":"drop takes from the shared list","cwd":"@SHARED@","command":"git stash drop"}
+{"expect":"deny","why":"a cd earlier in the command sets the target","cwd":"@SOLO@","command":"cd @SHARED@; make; git stash apply"}
+{"expect":"allow","why":"stash list reads","cwd":"@SHARED@","command":"git stash list"}
+{"expect":"allow","why":"stash show reads","cwd":"@SHARED@","command":"git stash show -p"}
+{"expect":"allow","why":"stash create writes no ref","cwd":"@SHARED@","command":"REF=$(git stash create)"}
+{"expect":"allow","why":"a repo with one worktree shares nothing","cwd":"@SOLO@","command":"git stash"}
+{"expect":"allow","why":"a cd moves the target to the solo repo","cwd":"@SHARED@","command":"cd @SOLO@ && git stash pop"}
+{"expect":"allow","why":"-C moves the target to the solo repo","cwd":"@SHARED@","command":"git -C @SOLO@ stash push"}
+{"expect":"allow","why":"git quoted for ssh runs on the host","cwd":"@SHARED@","command":"ssh host 'git stash'"}
+{"expect":"allow","why":"git in an echo is text","cwd":"@SHARED@","command":"echo git stash"}
+{"expect":"deny","why":"a git call after if is read (stash)","command":"if git stash pop; then :; fi","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after while is read (stash)","command":"while git stash pop; do :; done","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after until is read (stash)","command":"until git stash pop; do :; done","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after elif is read (stash)","command":"if false; then :; elif git stash pop; then :; fi","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after then is read (stash)","command":"if true; then git stash pop; fi","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after do is read (stash)","command":"for i in 1; do git stash pop; done","cwd":"@SHARED@"}
+{"expect":"deny","why":"a git call after ! is read (stash)","command":"! git stash pop","cwd":"@SHARED@"}

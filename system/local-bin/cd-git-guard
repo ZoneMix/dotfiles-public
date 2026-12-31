@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse hook for Bash: deny a git write that a cd or pushd earlier in the command aimed.
+
+The rule is that every git write names its checkout with -C, in every repo. So once the
+command has run cd or pushd, a git call that can change files, the index, refs or config must carry an
+absolute -C (or --git-dir/--work-tree), whatever links the cd to it, since a relative one is read from where
+the cd went. The script of a sh -c or bash -c is read one level down. Reads, and git quoted for ssh, pass.
+
+This guard catches the commands agents run by accident or by habit. It is not a sandbox, so a command built
+to dodge it can still run. Known limits:
+- a computed subcommand, such as `git $verb`
+- an alias defined in the same command
+- a script or program that runs git itself
+- a -C path held in a variable, which is taken as absolute
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from git_words import cd_target, git_call, heredocs, segments, shell_script, words, writes  # noqa: E402
+
+DENY = ("cd-chained git write blocked: the rule is that agents name the checkout of every git write "
+        "with -C, in every repo, instead of a cd or pushd before it, since a failed cd lets a chained write "
+        "land in the wrong checkout. A relative -C counts as the cd's, since it is read from where the cd went. "
+        "Write it as `git -C <absolute path> %s ...`, with no cd before it. Read-only git calls after a cd still run.")
+
+
+def find(cmd: str, moved: bool = False, depth: int = 0) -> str | None:
+    """The subcommand of the first git write after a cd or pushd, or None. A cd inside ( ) or $( ) ends with it."""
+    outer = []
+    for op, seg in segments(heredocs(cmd)[0]):
+        if op in ("(", "$("):
+            outer.append(moved)
+        elif op == ")" and outer:
+            moved = outer.pop()
+        ws = words(seg)
+        if cd_target(ws) is not None:
+            moved = True
+            continue
+        script = shell_script(ws) if depth == 0 else None
+        if script:
+            sub = find(script, moved, 1)
+            if sub:
+                return sub
+            continue
+        call = git_call(ws)
+        if moved and call and (not call.explicit or call.relative) and writes(call):
+            return call.sub
+    return None
+
+
+def main() -> int:
+    try:
+        cmd = (json.load(sys.stdin).get("tool_input") or {}).get("command") or ""
+    except ValueError:
+        return 0
+    sub = find(cmd)
+    if sub:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": DENY % sub}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

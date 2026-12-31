@@ -1,0 +1,21 @@
+# Push approvals: what agents may push or merge, per repo. The owner edits this file; agents never do.
+# push-guard reads the copy at ~/.agents/push-approvals.local, which no install script creates: it is
+# seeded from the warn log, ~/.agents/push-guard-warn.log, where `push-guard --seed` prints one line per
+# logged repo and verb to review. Force-push is always denied and cannot be listed.
+#
+# Until the file holds the line `mode enforce`, push-guard only warns: each push or merge it would deny
+# is logged with repo, verb and session, then allowed. With `mode enforce` it denies them, and the marker
+# ~/.agents/push-guard-enforced keeps it denying if this file goes missing. A `mode warn` line deletes
+# that marker and goes back to warning.
+#
+# Each other line: <repo> [verb...] [via <script>]
+#   <repo>      the remote's owner/name or host/owner/name; * globs, as in ZoneMix/*
+#   push        push to branches other than main and master
+#   push-main   git push to main or master
+#   merge-main  gh pr merge, and merges through gh api
+#   via <file>  raw git push and gh pr merge are denied; agents run <file> (matched by name) instead
+# The first line that matches the repo decides. A repo no line matches gets nothing.
+#
+# Examples, all off until uncommented:
+# mode enforce
+# github.com/ZoneMix/* push push-main merge-main

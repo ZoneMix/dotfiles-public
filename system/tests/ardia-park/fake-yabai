@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Stand-in yabai for the ardia-park tests. Windows live as JSON files in $FAKE_STATE/w/<id>.
+# FAKE_READ_DELAY seconds pass before each single-window read, so two racing parks both read before either toggles.
+# Every --toggle float is appended to $FAKE_STATE/calls.
+set -euo pipefail
+S=$FAKE_STATE
+DISPLAYS='[
+ {"index":1,"uuid":"MAIN-UUID","frame":{"x":0,"y":0,"w":2560,"h":1440},"spaces":[1]},
+ {"index":2,"uuid":"VERTICAL-UUID","frame":{"x":2560,"y":-416,"w":1440,"h":2560},"spaces":[2]},
+ {"index":3,"uuid":"00000000-0000-4000-8000-000000000001","frame":{"x":4000,"y":-161,"w":3840,"h":2160},"spaces":[3]}]'
+
+with_lock() {
+  until mkdir "$S/lock" 2>/dev/null; do sleep 0.01; done
+  "$@"
+  rmdir "$S/lock"
+}
+
+edit() {
+  local id=$1 tmp
+  shift
+  tmp=$(mktemp "$S/edit.XXXXXX")
+  jq "$@" "$S/w/$id" > "$tmp"
+  mv "$tmp" "$S/w/$id"
+}
+
+to_display() {
+  local id=$1 n=$2 f
+  f=$(jq -c --argjson n "$n" '.[] | select(.index == $n) | .frame' <<< "$DISPLAYS")
+  edit "$id" --argjson n "$n" --argjson f "$f" '.display = $n | .space = $n | .frame.x = $f.x + 100 | .frame.y = $f.y + 100'
+}
+
+[ "$1" = -m ] || { echo "fake yabai: expected -m" >&2; exit 64; }
+case "$2 $3" in
+  "query --displays") jq -c 'map(del(.spaces))' <<< "$DISPLAYS" ;;
+  "query --spaces")
+    jq -c --argjson n "$5" '[.[] | select(.index == $n) | {index: .spaces[0], display: .index, "is-visible": true}]' <<< "$DISPLAYS" ;;
+  "query --windows")
+    if [ "${4:-}" = --window ]; then
+      sleep "${FAKE_READ_DELAY:-0}"
+      [ -f "$S/w/$5" ] || { echo "could not locate window with the specified id '$5'." >&2; exit 1; }
+      cat "$S/w/$5"
+    else
+      find "$S/w" -type f -exec cat {} + | jq -cs .
+    fi ;;
+  window\ *)
+    id=$3
+    [ -f "$S/w/$id" ] || { echo "could not locate window with the specified id '$id'." >&2; exit 1; }
+    case "$4" in
+      --toggle) echo "toggle $id" >> "$S/calls"; with_lock edit "$id" '."is-floating" |= not' ;;
+      --display) with_lock to_display "$id" "$5" ;;
+      --space) with_lock to_display "$id" "$5" ;;
+      --move) IFS=: read -r _ x y <<< "$5"; with_lock edit "$id" --argjson x "$x" --argjson y "$y" '.frame.x = $x | .frame.y = $y' ;;
+      *) echo "fake yabai: unsupported window command $4" >&2; exit 64 ;;
+    esac ;;
+  *) echo "fake yabai: unsupported $*" >&2; exit 64 ;;
+esac
