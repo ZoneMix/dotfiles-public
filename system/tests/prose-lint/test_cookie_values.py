@@ -140,9 +140,9 @@ class CookieValues(unittest.TestCase):
     def test_4_times_as_many_continued_cookie_lines_cost_under_8_times_as_much(self):
         def seconds(line, n):
             doc = LINT.parse("```\n" + "\n".join([line] * n) + "\n```\n", True)
-            start = time.perf_counter()
+            start = time.process_time()
             list(LINT.rule_plaintext(doc, {"secret"}, "plaintext"))
-            return time.perf_counter() - start
+            return time.process_time() - start
 
         for line in ("Cookie: session=$SESSION; theme=dark \\", '  -H "Cookie: session=$SESSION; theme=dark \\',
                      '"Cookie": "session=$SESSION; theme=dark \\', "Cookie:"):
