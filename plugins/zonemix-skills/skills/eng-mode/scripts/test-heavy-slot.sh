@@ -142,7 +142,7 @@ start() {
   BG="$BG $LAST"
 }
 
-HOLD='sleep 300 & echo $! > "$1/bg.$2"; echo $$ > "$1/pid.$2"; touch "$1/started.$2"; i=0; while [ ! -e "$1/release.$2" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done'
+HOLD='sleep 300 & echo $! > "$1/bg.$2"; echo $$ > "$1/pid.$2"; touch "$1/started.$2"; i=0; while [ ! -e "$1/release.$2" ] && [ $i -lt 2900 ]; do sleep 0.1; i=$((i + 1)); done'
 
 # hold <tag> <heavy-slot args...>: starts a run whose command starts a background sleep and waits
 # for $T/release.<tag>. Sets HOLDER to its PID.
