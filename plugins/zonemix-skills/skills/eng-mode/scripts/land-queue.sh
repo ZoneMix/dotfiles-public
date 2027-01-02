@@ -16,7 +16,7 @@
 # 3. The batch is merged in the gate's own repository, and the check runs in a clean copy of that
 #    exact combined tree, through heavy-slot.sh, or the clone's check runner where it names one,
 #    with EM_GATE_TIP the combined commit and EM_GATE_BASE the target before it.
-# 4. On a pass each branch lands through merge-reviewed.sh with no second check. It moves the target
+# 4. Check each intermediate tree before the first merge. Each merge-reviewed.sh call moves the target
 #    only from the commit this queue left it at, and each landing must be the tree the gate built for
 #    it, so the last one is the tree that passed. A branch whose tip an earlier landing already
 #    holds counts as landed, and is recorded as wip-gate.sh landed records one.
@@ -248,6 +248,10 @@ unfinished() {
 # land_first <n>: lands the first <n> branches of the batch, whose combined tree passed.
 land_first() {
   local i j prev="$BASE" made held kept out rc
+  for ((j = 1; j < $1; j++)); do
+    [[ "$GREEN" == *" $(tree_of "${COMBINED[j]}") "* ]] && continue
+    test_step "$j" || stop "$(names "$j") failed as an intermediate tree; no part of this batch landed. Log: $LAST_LOG"
+  done
   [[ "$(git -C "$REPO" rev-parse "refs/heads/$TARGET")" == "$BASE" ]] ||
     stop "$TARGET moved during the check, so the tree that passed is not the one that would land"
   for ((j = 0; j < $1; j++)); do

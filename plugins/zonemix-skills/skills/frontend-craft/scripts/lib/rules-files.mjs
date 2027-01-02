@@ -13,7 +13,7 @@ const HEADINGS = new Set([...COMPONENT_SECTIONS, ...PATTERN_SECTIONS, ...DECISIO
 const RULES = '.rules.md';
 const DECISION = '.decision.md';
 const CODE = /\.(tsx|jsx|ts|js|svelte|vue|css)$/;
-const NOT_CODE = /\.(test|spec|stories|d)\.[a-z]+$|^index\.[a-z]+$/;
+const NOT_CODE = /\.(test|spec|stories|d)\.[a-z]+$|^index\.(ts|js)$/;
 const LONE_COMPONENT = /\.(tsx|jsx|svelte|vue)$|^use[A-Z]\w*\.(ts|js)$/;
 export const BLANK = /\[YOU WRITE\b[^\]]*\]?/;
 

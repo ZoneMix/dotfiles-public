@@ -23,8 +23,8 @@
 # fail, and the runner's or heavy-slot's code, keeping no log or line, when the check never ran,
 # or 1 for a runner's 0 with no started file. The copy is made by lib/gate-repo.sh: it fetches the
 # branch and the remote-tracking branches, every object checked, into the clone's store beside the
-# ledger, and checks the commit out in the report's own repository, whose only references are those
-# remote-tracking branches, and which reads no git config of the clone. A fetch that fails, a commit
+# ledger, and checks out the commit with only the remote-tracking branches and any opted-in release
+# snapshot, without the config of the clone. A fetch that fails, a commit
 # that moved, or a filter named by the commit's attributes on a path the owner's list in the clone's
 # git folder does not allow, refuses, recording nothing.
 # landed records merged when the tip is in the target
@@ -44,6 +44,8 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2> /dev/null || printf 
 . "$HERE/lib/wip-gate-runner.sh"
 # shellcheck source=SCRIPTDIR/lib/gate-repo.sh
 . "$HERE/lib/gate-repo.sh"
+# shellcheck source=SCRIPTDIR/report-current.sh
+. "$HERE/report-current.sh"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_PREFIX
 SELF="$HERE/wip-gate.sh"
 HEAVY="$HERE/heavy-slot.sh"
@@ -86,7 +88,7 @@ load_repo() {
 }
 
 load_open() {
-  OPEN_ALL="$(em_ledger_query "$LEDGER" 'include "wip-gate"; open_launches' -c -L "$RULES")" || die "can't read the ledger $LEDGER; fix the line jq names above"
+  OPEN_ALL="$(em_ledger_query "$LEDGER" 'include "wip-gate"; to_entries | map(if .value.event == "launch" then .value + {em_row: .key} else .value end) | open_launches' -c -L "$RULES")" || die "can't read the ledger $LEDGER; fix the line jq names above"
   OPEN="$(printf '%s' "$OPEN_ALL" | jq -c --arg r "$REPO" 'map(select(.repo == $r))')" || die "can't read the ledger $LEDGER"
 }
 
@@ -233,46 +235,6 @@ on_signal() {
   exit "$1"
 }
 
-# Runs the launch's done-check at COMMIT through start_check into the scratch log, with EM_GATE_TIP
-# set to COMMIT and EM_GATE_BASE unset whatever the caller exported, and sets RC. Job
-# control puts the check in a process group of its own, which on_signal ends as a whole, and which
-# a runner's exit ends too, so nothing it started outlives the report.
-run_check() {
-  local argv=() x
-  while IFS= read -r -d '' x; do argv+=("$x"); done < <(printf '%s' "$LAUNCH" | jq -j '.done_check[] | (., "\u0000")')
-  SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/wip-gate.XXXXXX")"
-  trap scratch_cleanup EXIT
-  trap 'on_signal 143' TERM
-  trap 'on_signal 130' INT
-  trap 'on_signal 129' HUP
-  make_copy
-  recheck_runner
-  RC=0
-  set -m
-  (cd "$SCRATCH/wt" && unset EM_GATE_BASE && export EM_GATE_TIP="$COMMIT" && start_check "${argv[@]}") \
-    < /dev/null > "$SCRATCH/check.log" 2>&1 &
-  CHILD=$!
-  set +m
-  wait "$CHILD" || RC=$?
-  [[ -z "$RUNNER" ]] || end_group "$CHILD"
-  CHILD=""
-}
-
-# Makes the clean copy at $SCRATCH/wt: fetches the launch's branch into the clone's store, then
-# checks the commit out in this report's own repository, which borrows the store's objects.
-make_copy() {
-  local store fetched gate filters
-  store="$(em_gate_store "$REPO")" || exit 1
-  filters="$(em_gate_filters "$REPO")" || die "the done-check did not run and nothing was recorded"
-  fetched="$(em_gate_fetch "$store" "$REPO" "$BRANCH")" ||
-    die "the commit could not be fetched as the reason above says, so the done-check did not run and nothing was recorded"
-  gate="$(em_gate_repo "$SCRATCH" "$store")" || exit 1
-  em_gate_git "$gate" merge-base --is-ancestor "$COMMIT" "$fetched" ||
-    die "$COMMIT is not $BRANCH as the gate fetched it, $fetched, nor an ancestor of it, so the branch moved during the report; report its tip again"
-  em_gate_copy "$gate" "$COMMIT" "$SCRATCH/wt" "$filters" ||
-    die "the done-check did not run and nothing was recorded; fix what the reason above names, then report again"
-}
-
 # True when RC is the done-check's own result: a pass, or an exit once the check began, except a
 # runner's 75, which says it could not run the check now. A runner's result counts only once begun.
 check_ran() {
@@ -345,12 +307,14 @@ report_line() {
 }
 
 cmd_report() {
-  local added cap line gate=pass
+  local added cap line gate=pass report_base="" report_tier=""
   parse "repo agent commit wait" "repo agent commit" "$@"
   load_repo
   find_launch
   load_runner
   check_commit
+  EM_REPORT_AGENT="$OPT_agent"
+  EM_REPORT_GENERATION="$(printf '%s' "$LAUNCH" | jq -ecS 'del(.reports)' | report_fingerprint)"
   run_check
   check_ran || not_run
   keep_log
@@ -358,8 +322,7 @@ cmd_report() {
   [[ "$RC" -eq 0 ]] || gate=fail
   added="$(em_added_lines "$REPO" "$COMMIT")" || exit 1
   line="$(report_line "$gate" "$added")"
-  EM_LOCK_WAIT=600 em_ledger_append "$LEDGER" "$line" ||
-    die "the report could not be appended to $LEDGER, so it does not count yet; append this line to the ledger as it is: $line"
+  append_report "$line"
   cap="$(em_config "$REPO" .size_cap)" || exit 1
   [[ "$added" -le "$cap" ]] ||
     printf 'wip-gate: warning: %s adds %s lines, over size_cap %s, so the merge gate will refuse it unless a size ruling holds; split it\n' "$BRANCH" "$added" "$cap" >&2

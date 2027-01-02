@@ -47,7 +47,8 @@ its header is the full contract. It holds a lock, so only 1 run writes to the ta
 land-queue.sh <repo> [--wait SECONDS] <branch> <review-file> [<branch> <review-file>...] -- <check command...>
 ```
 
-- It tests up to 3 branches as 1 combined tree, then lands each through `merge-reviewed.sh`, so every
+- It tests up to 3 branches together and checks every intermediate tree before moving the target.
+  A failing intermediate tree stops the batch. Each branch lands through `merge-reviewed.sh`, so every
   refusal on this page still holds. A branch whose merge would change a `core_paths` path
   goes alone, and branches that cite the same ruling go in separate batches.
 - A branch that another one in the batch already contains counts as landed with it.

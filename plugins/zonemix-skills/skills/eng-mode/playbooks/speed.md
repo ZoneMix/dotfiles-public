@@ -11,6 +11,10 @@ For slowness, memory, cost per run, a slow gate, or any claim that something got
 4. Compare the 2 versions with [scripts/abba-bench.mjs](../scripts/abba-bench.mjs), which
    interleaves them so warm-up and drift favor neither, counts failures, and calls a gap inside
    the noise no difference.
+   For tests, add `--cases expected.json` with independent pairs such as
+   `[["unit/read","passed"],["unit/optional","skipped"]]`. Have each invocation print the
+   observed pairs on stdout. Qualify IDs by suite and build mode. A changed skip or missing
+   case invalidates the comparison. The script cannot detect a replayed report.
 5. Check the number before you trust it:
    - Did every run do the work, return the right output and use the result?
    - Were both sides built and configured the way production runs them?
@@ -22,9 +26,17 @@ For slowness, memory, cost per run, a slow gate, or any claim that something got
    it beats the noise, with each try and its number in a log. Review the harness, not just the
    score, since a climb will find any hole in it.
 
-A slow check is a speed problem too. Rerun a check only when its inputs changed, with
-[scripts/cached-check.sh](../scripts/cached-check.sh), and never in front of a landing, which
-always runs for real.
+For CI, [verify the workload](../references/integration.md#evidence-per-build) first. Compare
+matched cold and warm runs separately. Measure image pulls, layer misses and fixture setup.
+Balance shards using observed durations. Count workers that actually ran tests, and verify
+their final exits even when the controller reports success.
+
+Measure feedback from request to verdict, including queue time and retries. Report the sample
+size, median and p90, with total occupied worker time separately for cost. Concurrent waits
+overlap. A smaller selection can save work without making a runner faster.
+
+Use [cached-check.sh](../scripts/cached-check.sh) for local iteration with unchanged inputs.
+Record the input versions. Always run the landing gate on the exact candidate.
 
 **Reply:** faster, slower, no measurable difference or inconclusive, then the numbers with run
 count and range, the limit, and how to rerun it.

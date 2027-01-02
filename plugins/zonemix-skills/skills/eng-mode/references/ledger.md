@@ -48,16 +48,11 @@ enroll.sh <repo> --ledger <file> [--target <branch>] [--check '<argv json>'] [--
 
 ### Where the check runner lives
 
-The check runner never sits in the clone's config, which lies in the git folder every builder
-writes to as it commits. It lives in `check-runners.json` in the ledger's folder, outside every
-worktree, as a JSON object from each clone's main worktree to its argv, so clones that share a
-ledger keep their own. `enroll.sh` writes and removes it there. `wip-gate.sh launch` reads it,
-copies it into the launch line, and prints which runner the launch's reports will run through, or
-that they run through `heavy-slot.sh` on this machine. `report` takes the runner from that launch
-line only. A launch made with no check runner reports through `heavy-slot.sh`, whatever is filed
-later. A config that still holds `check_runner` is refused by `enroll.sh` unless `--check-runner`
-or `--no-check-runner` is given, and by every launch and report, with a message that says the key
-moved and how to move it.
+`enroll.sh` stores each main worktree's runner argv in `check-runners.json` beside the ledger,
+outside every checkout. Clones sharing a ledger keep separate runners. A launch prints and
+records its choice. Reports use that choice even after a change, including local `heavy-slot.sh`
+when no runner was set. A `check_runner` key in clone config blocks launch and report. Move it
+with `enroll.sh --check-runner` or remove it with `--no-check-runner`.
 
 This narrows who would touch the runner by accident. It is not a boundary: any process run by the
 same user can write any file, the runner file and the ledger included.
@@ -75,16 +70,19 @@ worktree, with `EM_CHECK_STARTED` naming a file to create, and `EM_CHECK_WAIT_SE
 `--wait` was given, which must then be whole seconds. The commit is the full id, and the runner
 starts with SIGINT and SIGQUIT at their default, in a process group of its own. When the runner
 exits, and when a signal stops the report, that whole group gets TERM, then KILL 5 s later, and a
-stopped report keeps nothing. The scratch worktree is the commit, detached, in a repository whose
-only references are the clone's remote-tracking branches. It has no config, remote, hook or
-identity of the clone. The runner keeps this contract, and the report is still made by `wip-gate.sh`:
+stopped report keeps nothing. The private copy starts detached with remote-tracking branches
+and any [release baseline](launches.md#release-baselines-for-reports). The gate sets the tip,
+clears `EM_GATE_BASE` for reports and passes both values for queue checks.
 
+- A staged runner gets `EM_REPORT_AGENT` and `EM_REPORT_GENERATION`. Before each stage run
+  `bash scripts/report-current.sh LEDGER` with the trusted script and ledger. Stop on nonzero
+  exit. Keep both variables out of the test command.
 - It creates the `EM_CHECK_STARTED` file once the check itself has begun wherever it runs.
 - Its output is the check log.
-- Exit 0 after the started file appears is a pass.
+- Exit 0 after the started file appears also needs valid evidence and the original open launch.
 - Exit 75 means it could not run the check now, such as with no host free or a lapsed sign-in.
   Nothing is kept, and the report exits 75.
-- Any other exit after the started file appears is a failed check, with its log and line kept.
+- Other exits after the start fail the check. A closed or replaced launch gets no report.
 - Any other exit without the started file, 0 included, means the runner itself failed, since
   nothing shows the check ran. Nothing is kept, and the report exits 1 after a 0.
 

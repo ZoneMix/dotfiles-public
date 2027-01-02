@@ -1,0 +1,26 @@
+--- a/plugins/zonemix-skills/skills/challenge-estimate/SKILL.md
++++ b/plugins/zonemix-skills/skills/challenge-estimate/SKILL.md
+@@ -35,23 +35,2 @@
+ unsized work visible even when nobody has filed a ticket for it.
+-
+-## Rebuild the estimate
+-
+-1. Size the remaining outcomes separately by kind and complexity. Use comparable accepted work
+-   over dated periods, including slow periods. Show counts, elapsed time and variation. Check
+-   what the records actually count. Reopened work, commits and merges aren't extra deliveries.
+-2. Map prerequisites and their evidence. Which order is necessary and which is habit? Trace the
+-   longest dependent chain. Schedule independent work within real staffing, agent, machine,
+-   review and integration limits. Show when a shared resource forces otherwise independent work
+-   to wait. Count retries and queue time only if the measured rate doesn't already include them.
+-3. For each external decision or observation period, check who accepts it, what starts or resets
+-   it, what prior evidence qualifies and what can run alongside it. Use elapsed or working days
+-   as required. Distinguish a fixed delay from an unknown wait.
+-4. Work backward from each target. Subtract only unavoidable, non-overlapping waits. Divide
+-   comparable remaining units by usable weeks and compare with sustained accepted units per
+-   week. For mixed work, check each constrained resource separately. If no time remains, show
+-   the blocking dependency instead of dividing. Check the math by tool or reverse calculation.
+-5. Test the method on a recent completed period using only information available at its start.
+-   Show predicted versus actual results and the error. If history is sparse, give conditional
+-   bounds, the missing measurement and a small experiment to get it. Don't invent a rate.
+-
+ ## Try to beat it

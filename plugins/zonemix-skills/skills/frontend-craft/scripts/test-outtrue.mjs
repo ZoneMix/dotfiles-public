@@ -37,7 +37,7 @@ function project(out, name, install, files = {}) {
   cpSync(join(SKILL, 'scaffold'), dir, { recursive: true });
   cpSync(join(SKILL, 'primitives'), join(dir, DS, 'components'), { recursive: true });
   rmSync(join(dir, DS, 'components', 'index.ts'));
-  const all = { 'package.json': '{ "name": "outtrue-template", "private": true, "type": "module" }\n', 'src/app.css': PAGE_CSS, ...files };
+  const all = { 'package.json': JSON.stringify({ name: 'outtrue-template', private: true, type: 'module', devDependencies: { vite: '*', tailwindcss: '4' } }), 'src/app.css': PAGE_CSS, ...files };
   for (const [file, text] of Object.entries(all)) { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text); }
   symlinkSync(join(install, 'node_modules'), join(dir, 'node_modules'));
   return dir;

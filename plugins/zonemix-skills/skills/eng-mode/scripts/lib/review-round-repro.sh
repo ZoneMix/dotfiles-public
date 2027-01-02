@@ -7,19 +7,25 @@
 # shellcheck disable=SC2034,SC2154 # the values above belong to review-round.sh
 set -euo pipefail
 
-# Refuses a high with no --repro where the config needs one, and any --repro that does not hold a
-# "$ <command>" line with output after it. It keeps the file as repros/<sha256>.txt beside the ledger.
+# Each command counts once, on its first nonblank output line before the next prompt.
 check_repro() {
-  local need dir
+  local need dir runs
   need="$(em_config "$OPT_repo" .require_repro)" || exit 1
   if [[ -z "$OPT_repro" ]]; then
     [[ "$OPT_high" -gt 0 && "$need" != false ]] || return 0
-    die "the review found $OPT_high high but has no --repro, and this clone blocks only on what a run proved; run each high and pass --repro <file>, a file with a '\$ <command>' line and what it printed, or record what no run proves as a medium"
+    die "the review found $OPT_high high but has no --repro; pass --repro <file> with a '\$ <command>' line and its output for each high, or record what no run proves as a medium"
   fi
   [[ -f "$OPT_repro" && -s "$OPT_repro" ]] ||
     die "the repro file $OPT_repro is missing or empty; write the command that was run and its output there"
-  awk '{ sub(/\r$/, "") } /^\$ *[^ ]/ { cmd = 1; next } cmd && NF { out = 1 } END { exit !out }' "$OPT_repro" ||
+  runs="$(awk '
+    /^\$/ { pending = /^\$[[:space:]]*[^[:space:]]/; next }
+    pending && /[^[:space:]]/ { runs++; pending = 0 }
+    END { print runs + 0 }
+  ' < "$OPT_repro")" || die "cannot read the repro file $OPT_repro"
+  [[ "$runs" -gt 0 ]] ||
     die "the repro file $OPT_repro has no '\$ <command>' line with at least 1 line of output after it; write the command as it was run after '\$ ', then what it printed, or its exit status when it printed nothing"
+  [[ "$runs" -ge "$OPT_high" ]] ||
+    die "the repro file $OPT_repro covers $runs of $OPT_high high findings; include a separate '\$ <command>' line followed by its output or exit status for each high"
   REPRO_SHA="$(if command -v shasum > /dev/null 2>&1; then shasum -a 256 < "$OPT_repro"; else sha256sum < "$OPT_repro"; fi | awk '{ print $1 }')"
   dir="$(dirname "$LEDGER")/repros"
   REPRO="$dir/$REPRO_SHA.txt"

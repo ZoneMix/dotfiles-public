@@ -1,6 +1,6 @@
 // The drift checks that read only the design system folder: rules files, confirmed blob IDs, alternatives and claimed uses.
 import { spawnSync } from 'node:child_process';
-import { basename } from 'node:path';
+import { dirname, relative } from 'node:path';
 import { BLANK, COMPONENT_SECTIONS, DECISION_SECTIONS, PATTERN_SECTIONS, nameKey, summaryOf } from './rules-files.mjs';
 import { LoadError } from './tailwind.mjs';
 
@@ -75,7 +75,7 @@ export function confirmedRules(project, { components }) {
   const judged = components.filter((c) => c.rules && c.code.length && !c.rules.blanks.length);
   const ids = blobIds(project, judged.flatMap((c) => c.code));
   return judged.flatMap((c) => {
-    const now = new Map(c.code.map((f) => [basename(f), ids.get(f)]));
+    const now = new Map(c.code.map((f) => [relative(dirname(c.rules.file), f), ids.get(f)]));
     const stamp = c.rules.front.get('confirmed');
     const changes = stamp?.value ? changesSince(stamp.value, now) : ['its rules were never confirmed'];
     const want = [...now].map(([f, id]) => `${f}@${id}`).join(', ');

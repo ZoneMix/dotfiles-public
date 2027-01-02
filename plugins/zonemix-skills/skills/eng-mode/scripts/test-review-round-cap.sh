@@ -44,8 +44,12 @@ printf '%s\n' 'the lock looks wrong to me' > "$T/opinion.txt"
 expect refused "a repro with no command line is refused" "has no '\$ <command>' line" rec A 1 other:x 2 --repro "$T/opinion.txt"
 printf '%s\n' '$ make test' '' > "$T/silent.txt"
 expect refused "a repro with a command and no output is refused" "at least 1 line of output" rec A 1 other:x 2 --repro "$T/silent.txt"
+expect refused "multiple output lines from 1 command cannot cover 2 highs" "1 of 2" rec A 1 other:x 2 --repro "$REPRO"
+printf '%s\r\n' '$ make test' '  ' '$ make check' 'exit 1' > "$T/partial.txt"
+expect refused "a silent command cannot share output with the next command" "1 of 2" rec A 1 other:x 2 --repro "$T/partial.txt"
 same "the refused records wrote no review line" "0" count_lines "$LEDGER" review
-expect ok "a high with a repro is recorded" "recorded round 1 of A: FAIL" rec A 1 other:x 2 --repro "$REPRO"
+printf '%s\r\n' '$ make check' 'exit 1' >> "$REPRO"
+expect ok "2 commands with output cover 2 highs" "recorded round 1 of A: FAIL" rec A 1 other:x 2 --repro "$REPRO"
 KEPT="$(jq -r 'select(.event == "review") | .repro' "$LEDGER")"
 rm "$REPRO"
 truth "the repro is kept beside the ledger after its file is gone" grep -qF 'lock released before write' "$KEPT"
@@ -74,6 +78,7 @@ land() {
   "$RR" land --repo "$REPO" --ticket L --tip "$TIP" --reviewer "$1" --high "$2" --medium 0 --low 0 --verdict "$3" "${@:4}"
 }
 expect refused "a land review with a high and no repro is refused too" "has no --repro" land one 1 FAIL
+expect refused "a land review needs evidence for every high" "1 of 3" land one 3 FAIL --repro "$REPRO"
 same "and writes no line" "0" count_lines "$LEDGER" land-review
 expect ok "with a repro it is recorded" "recorded the land review" land one 1 FAIL --repro "$REPRO"
 same "and its line names the kept copy" "true" jq -s '[.[] | select(.event == "land-review")] | last | .repro | test("/repros/[0-9a-f]{64}.txt$")' "$LEDGER"
@@ -123,4 +128,4 @@ expect ok "a forced re-enrolment over a config it can't read says what is lost" 
   "$ENROLL" "$REPO" --ledger "$LEDGER" --force
 same "and takes a new enrolment's limits, not the loose old ones" '[2,true,null]' keys
 
-finish 51
+finish 54

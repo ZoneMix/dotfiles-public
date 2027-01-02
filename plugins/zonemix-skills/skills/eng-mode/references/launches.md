@@ -52,7 +52,7 @@ its place. Run that only when its work is over.
 `wip-gate.sh report` is the only report that counts, and a builder's own claim of green is never
 recorded. The commit must be the tip of the launch's branch and past its base. A commit already
 in the target with no passing report is refused, since the branch holds no work of its own. It
-reruns the launch's done-check on a clean detached copy of the commit, through `heavy-slot.sh`,
+reruns the launch's done-check on a clean private copy of the commit, through `heavy-slot.sh`,
 or through the check runner its launch fixed, on another machine ([ledger.md](ledger.md)). It keeps the
 log in `logs/` beside the ledger, and appends a `report` line. It exits 0 on a pass, and 1 on a
 fail with the log's last lines. When the check never ran it exits with heavy-slot's or the
@@ -60,15 +60,14 @@ runner's code, such as 75 when no slot or host came free, or 1 when a runner exi
 marking the check started, and keeps no log or line. It warns when the branch adds
 more than `size_cap` lines.
 
-The report never makes its copy in the clone, whose git config any builder can write. It fetches
-the branch and the remote-tracking branches into the clone's store, `gate/` beside the ledger,
-checking every object as it arrives, and checks the commit out in a repository of the report's own
-that borrows the store's objects. No hook, config hook, filter, monitor or line-ending setting of
-the clone runs on the way. That repository holds the commit and the remote-tracking branches, and no
-config, remote, hook or identity of the clone. The copy never holds untracked files, branch names or
-reflogs, so the check finds its commit in `EM_GATE_TIP`, which the gate sets itself. A fetch that
-fails, such as on an object whose bytes were replaced, and a branch that moved off the commit, each
-refuse and record nothing.
+The report fetches the branch and remote-tracking refs into `gate/` beside the ledger and checks
+each object. The scratch repository borrows those objects, not the clone's hooks, settings,
+filters, remotes or identity. It starts detached. Only the Make checks below add local branches.
+A failed fetch, replaced object or branch that moved off the commit stops the report.
+
+The gate checks the original launch before dispatch and under the ledger lock before recording.
+Closing or replacing the launch invalidates the result even if the name and timestamp match.
+If the write is uncertain, inspect the ledger before retrying. Never insert a report by hand.
 
 The gate runs no filter, such as Git LFS or git-crypt, so a path whose attributes in the commit name
 a filter is refused, by path and filter, unless the clone's owner lists it. The list is
@@ -83,6 +82,50 @@ files by filter. A list of any other shape refuses every report. `merge-reviewed
 `taken-over`, with a reason. Only `merge-reviewed.sh` and `wip-gate.sh landed` record `merged`.
 [test-wip-gate.sh](../scripts/test-wip-gate.sh) and
 [test-wip-gate-faults.sh](../scripts/test-wip-gate-faults.sh) prove the refusals.
+
+## Release baselines for reports
+
+Reports have no tags by default. When a check needs published releases, the owner can opt in
+1 clone. Use this only with checks that verify the release signatures themselves.
+
+1. Find the clone's bare store under `gate/` beside the ledger. Append `.release-tags.json` to
+   its full name including `.git`. In this owner-only regular file outside every checkout, set
+   `repo` to the absolute physical main checkout, `source` to the trusted HTTPS repository URL
+   ending in `.git` and `modules` to the nonempty list of released modules. An independent local
+   origin works too. Never use a builder worktree or untrusted mirror.
+2. Run `scripts/report-tags.sh --repo ABSOLUTE_MAIN_WORKTREE --commit FULL_SHA` immediately
+   before each report. Only preparation contacts the source. Each module needs an annotated
+   `module/v1.2.3` tag targeting a commit. Moved or deleted releases, changes during fetch,
+   unsupported versions and snapshots over 512 tags or 8 MiB stop preparation.
+3. Run the normal report. It consumes that commit's snapshot once, within 15 minutes. Prepare
+   again after an interruption or slot refusal. For missing tag targets, have the coordinator
+   update branch history first.
+
+The report verifies the checkout and tag objects before and after a successful check. This
+does not detect a process changing and restoring its private copy between those observations.
+
+`make-v1` is an optional mode for a Go project whose own Makefile and scripts print the log format
+`scripts/lib/report_gate.py` expects. This skill does not ship those scripts. For such a project, add
+`"report_gate":"make-v1"` to the policy before preparation. This requires exactly `make gate` or `make fast` and supplies a private
+local target. The target, its `origin` tracking ref and the published revision must agree.
+On drift, integrate the current target, prepare a fresh snapshot and report again.
+
+The step list and history counts are fixed before execution. A changed list requires review.
+When the steps include `lint-branch`, the copy runs on a private branch matching the launch
+name and tip. A renamed or detached branch or skipped branch lint fails the check. The gate
+rechecks the source and target refs under the ledger lock before recording a pass.
+
+Both tiers require native logs and matching summaries. With `cover-changed`, fast reports
+run `scripts/go.sh test --touched` in the same worker for added or modified non-test Go files.
+Missing tools or skipped profiles fail. Only `make fast` accepts the exact no-module reason
+for `staticcheck` and `gosec`, after checking both module trees. A full report also requires
+`scripts/gate-passed.sh` on the tip. Remote runners must execute the supplied command and
+return its log in the scratch copy.
+
+Only adding `make-v1` during fresh preparation with no pending snapshot preserves the release
+history. Other policy changes invalidate it. Stop reports and reconcile the release lists with
+the owner. Archive the matching policy, state and snapshot together. Removing only the policy
+leaves reports blocked. Never restore a spent snapshot.
 
 ## A backlog of branches
 

@@ -96,7 +96,7 @@ the evidence, the exceptions, a bad and a good example, and what is still open.
 ## Confirm the rules after a code change
 
 `confirmed:` in the frontmatter names each file of the component with the first 12 characters of
-its git blob ID. A component with no folder of its own also owns the files that share its name, such
+its git blob ID. Use paths relative to the rules file. A standalone component owns files with its name, such
 as `Button.module.css` beside `Button.tsx`. When the code changes, the drift check prints the new line. Reread the rules
 against the change, correct them, and only then paste it. Pasting it unread is what the check exists to stop.
 

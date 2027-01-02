@@ -57,8 +57,8 @@ a schedule, and `rex-reap` closes empty Rex sessions that agents started.
 
 `eng-mode` is the 1 entry for engineering work. It reads your rules and where the project stands,
 picks a playbook, and runs the agents and checks the task needs. The others are `frontend-craft`,
-`collect-prompts`, `socratic-tutor`, `plain-writing` and `local-emulation-validation`. See
-[plugins/README.md](plugins/README.md) for how each harness loads them.
+`challenge-estimate`, `collect-prompts`, `socratic-tutor`, `plain-writing` and
+`local-emulation-validation`. See [plugins/README.md](plugins/README.md) for how each harness loads them.
 
 `eng-mode` also learns from you. Ask it to recall, correct, reflect or automate, and it keeps what your
 own work teaches in a private file on your machine. That file starts empty. A lesson that comes back a

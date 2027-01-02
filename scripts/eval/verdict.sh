@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verdict.sh: summarize one skill's latest eval batch and check it against the plan's bars.
-# Usage: scripts/eval/verdict.sh <skill> <trigger|behavior>
+# Usage: scripts/eval/verdict.sh <skill> trigger | <skill> behavior [--case NAME]
 # Reads <skill>/evals/runs.jsonl and <skill>/evals/plan.md. Prints the numbers and a verdict line
 # for a person to copy into verdict.md. Writes nothing. A batch is the newest line's commit and, for
 # ablate.sh --against, the commit it was compared with, whose verdict is about the edit between them.
@@ -61,9 +61,27 @@ edit_verdict() {
        else "VERDICT: BELOW THE BAR, the edit helps by less than min_delta" end)'
 }
 
+case_scores() {
+  local plan="$1" name="$2" count
+  count="$(require_field "$plan" replicates '^[3-9]$|^[1-9][0-9]+$')" || exit 1
+  jq -ec --arg name "$name" --argjson n "$count" '
+    map(select(.case == $name))
+    | if length == 0 then error("missing case: \($name)")
+      elif any(.[]; (.score | type) != "number" or .score < 0 or .score > 1)
+        then error("invalid score for \($name)")
+      elif length != 2 * $n or (map(.condition) | unique) != ["with", "without"] or
+           any(group_by(.condition)[]; (map(.run) | sort) != [range(1; $n + 1)])
+        then error("expected \($n) distinct replicates per condition for \($name)")
+      else . end'
+}
+
 main() {
-  local skill="${1:-}" kind="${2:-}" dir runs commit against batch summary
-  [[ "$kind" == trigger || "$kind" == behavior ]] || die "usage: scripts/eval/verdict.sh <skill> <trigger|behavior>"
+  local skill="${1:-}" kind="${2:-}" dir runs commit against batch summary focus=""
+  if [[ $# -eq 4 && "$kind" == behavior && "$3" == --case && -n "$4" ]]; then
+    focus="$4"
+  elif [[ $# -ne 2 || ( "$kind" != trigger && "$kind" != behavior ) ]]; then
+    die "usage: scripts/eval/verdict.sh <skill> trigger | <skill> behavior [--case NAME]"
+  fi
   dir="$(skill_dir "$skill")"
   runs="$dir/evals/runs.jsonl"
   [[ -s "$runs" ]] || die "${runs#"$ROOT"/} is empty or missing; run the eval with --run first"
@@ -72,6 +90,10 @@ main() {
   against="$(jq -rs --arg k "$kind" 'map(select(.kind == $k)) | last | .against // ""' "$runs")"
   batch="$(jq -cs --arg k "$kind" --arg c "$commit" --arg a "$against" \
     'map(select(.kind == $k and .commit == $c and (.against // "") == $a))' "$runs")"
+  if [[ -n "$focus" ]]; then
+    batch="$(case_scores "$dir/evals/plan.md" "$focus" <<< "$batch")"
+    printf 'Case: %s\n' "$focus"
+  fi
   summary="$(jq -c "$SUMMARY_JQ" <<< "$batch")"
   printf 'Batch: %s eval at commit %s%s\n' "$kind" "$commit" "${against:+ against $against}"
   jq -r '.[] | "  \(.condition): mean \(.mean), low \(.low), high \(.high), \(.replicates | length) replicates over \(.cases) cases"' <<< "$summary"

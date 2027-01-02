@@ -12,8 +12,8 @@
 # When EM_GATE_TIP is set, as every gate of these scripts sets it, the check always runs and the cache
 # is neither read nor written, so a landing never rests on a remembered pass.
 # It can't see what is not declared: other files, the environment, the network, the clock or a
-# library outside the inputs. A pass older than 30 days no longer counts. It is then deleted, and
-# nothing else in DIR is: only a file directly in it, named by 64 hex digits, that holds 1 time.
+# library outside the inputs. Only marked passes in DIR/cached-check-v2 are read or expired after
+# 30 days. Old unmarked files in DIR are left alone, so the first run after upgrading is real.
 # DIR defaults to eng-mode/cached-check under XDG_STATE_HOME, or ~/.local/state.
 # Exit: the check's own status, or 0 when a kept pass stands in for it.
 set -euo pipefail
@@ -45,7 +45,7 @@ parse() {
   shift
   CHECK=("$@")
   [[ "${#INPUTS[@]}" -gt 0 ]] || die "no --input was given, so a change could never be noticed; name every file and folder the check reads"
-  CACHE="${CACHE:-${XDG_STATE_HOME:-$HOME/.local/state}/eng-mode/cached-check}"
+  CACHE="${CACHE:-${XDG_STATE_HOME:-$HOME/.local/state}/eng-mode/cached-check}/cached-check-v2"
 }
 
 # input_facts <path>: the files under it with their execute bits and hashes. It fails when any can't
@@ -96,18 +96,49 @@ make_key() {
   [[ "$KEY" =~ ^[0-9a-f]{64}$ ]] || { WHY="the hash could not be made" && return 1; }
 }
 
-# True when a pass is kept under the key and is young enough to stand in for a run.
-kept() { [[ -f "$CACHE/$KEY" && -z "$(find "$CACHE/$KEY" -mmin "+$MAX_AGE_MINUTES")" ]]; }
+record() { printf "cached-check-v2 %s %s\n" "$1" "$2"; }
 
-# Deletes the passes too old to count. Its own files hold 1 UTC time and a newline, 21 bytes.
+read_pass() {
+  local file="$1" key="${1##*/}" line stamp
+  [[ ! -L "$CACHE" && ! -L "$file" && -f "$file" && "$key" =~ ^[0-9a-f]{64}$ ]] || return 1
+  IFS= read -r -n 128 line < "$file" || return 1
+  stamp="${line##* }"
+  [[ "$stamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
+  record "$key" "$stamp" | cmp -s - "$file" || return 1
+  printf "%s\n" "$stamp"
+}
+
+kept() {
+  local fresh
+  [[ ! -L "$CACHE" && ! -L "$CACHE/$KEY" && -f "$CACHE/$KEY" ]] || return 1
+  fresh="$(find "$CACHE/$KEY" -type f ! -mmin "+$MAX_AGE_MINUTES" -print)" || return 1
+  [[ -n "$fresh" ]] && read_pass "$CACHE/$KEY"
+}
+
 drop_old() {
-  local name
-  name="$(printf '[0-9a-f]%.0s' $(seq 64))"
-  find "$CACHE" -maxdepth 1 -type f -name "$name" -size 21c -mmin "+$MAX_AGE_MINUTES" -exec rm -f {} + || true
+  local file
+  while IFS= read -r -d "" file; do
+    read_pass "$file" > /dev/null || continue
+    rm -f "$file" || true
+  done < <(find "$CACHE" -maxdepth 1 -type f -mmin "+$MAX_AGE_MINUTES" -print0)
+}
+
+store_pass() {
+  local stamp tmp
+  [[ ! -L "$CACHE" ]] && mkdir -p "$CACHE" || return 1
+  drop_old
+  [[ ! -e "$CACHE/$KEY" && ! -L "$CACHE/$KEY" ]] || return 1
+  stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || return 1
+  tmp="$(mktemp "$CACHE/.pass.XXXXXX")" || return 1
+  if record "$KEY" "$stamp" > "$tmp" && mv -n "$tmp" "$CACHE/$KEY" && [[ ! -e "$tmp" ]]; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
 }
 
 main() {
-  local rc=0 before
+  local rc=0 before stamp
   parse "$@"
   if [[ -n "${EM_GATE_TIP:-}" ]]; then
     say "a gate is running this check, so it runs for real"
@@ -120,8 +151,8 @@ main() {
     "${CHECK[@]}" || rc=$?
     exit "$rc"
   fi
-  if kept; then
-    say "not run again: it passed at $(cat "$CACHE/$KEY") with the same inputs, command and tools"
+  if stamp="$(kept)"; then
+    say "not run again: it passed at $stamp with the same inputs, command and tools"
     exit 0
   fi
   before="$KEY"
@@ -131,9 +162,7 @@ main() {
     say "it passed, but an input changed while it ran, so the pass is not kept"
     exit 0
   fi
-  if mkdir -p "$CACHE" && date -u +%Y-%m-%dT%H:%M:%SZ > "$WORK/pass" && mv "$WORK/pass" "$CACHE/$KEY"; then
-    drop_old
-  else
+  if ! store_pass; then
     say "it passed, but the pass could not be kept in $CACHE, so it will run again"
   fi
 }

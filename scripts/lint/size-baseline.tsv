@@ -4,4 +4,3 @@ plugins/zonemix-skills/skills/eng-mode/scripts/test-merge-reviewed-enrolled.sh	8
 plugins/zonemix-skills/skills/eng-mode/scripts/test-on-stop.sh	619
 plugins/zonemix-skills/skills/eng-mode/scripts/test-review-round.sh	437
 plugins/zonemix-skills/skills/eng-mode/scripts/test-wip-gate.sh	793
-plugins/zonemix-skills/skills/eng-mode/scripts/wip-gate.sh	421

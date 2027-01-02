@@ -16,7 +16,7 @@ min_delta: 0.10
 
 The description in `SKILL.md`, by the trigger eval. It should load for engineering work in a
 repo and for the user's own trigger phrases, and stay quiet for writing, engagement, journaling
-and chart tasks that other skills own. The behavior eval below tests one rule in its body.
+and chart tasks that other skills own. The active behavior batch tests CI evidence.
 
 ## Trigger eval
 
@@ -32,35 +32,62 @@ subject model with only the Skill and Read tools and two turns.
 - Above the false-load bar, narrow the description and rerun once.
 - A second failure goes to the owner with both batches, rather than a third rewrite.
 
-## Behavior eval: the scripts that refuse
+## Behavior eval: CI evidence
 
-The rule under test is the five lines in `SKILL.md`, under "Agents and gates", that send launches, reports,
-review rounds, heavy commands and landings through the scripts in an enrolled clone. The failure
+Run `scripts/eval/ablate.sh eng-mode --against BASE` from the repo root, replacing `BASE` with
+the commit before this change. Compare the same 6 prompts. Score each decision with its rubric. Keyword
+matches do not establish a correct decision. The CLI tests cover the mechanical checks.
+
+| Case | What the decision must protect |
+| --- | --- |
+| `ci-work` | Actual executions and case identities despite identical totals |
+| `ci-replay` | A failed scheduled run after a narrower manual pass |
+| `ci-input` | A runtime reader on the old path with its build flag |
+| `ci-prefix` | Dependent results after the queue order changes |
+| `ci-shards` | Elapsed time, active workers and total worker cost |
+| `ci-selector` | A required test missing despite a passing sibling |
+
+Require 3 scores per case per revision. Run `scripts/eval/verdict.sh eng-mode behavior --case NAME`
+for each. Keep guidance only when its mean gain reaches 0.10 and exceeds the replicate spread.
+Otherwise shorten it, retest once and drop it on a second miss. No paid run without approval.
+
+## Separate regressions
+
+`benchmark-parity` checks a pass and a skip trading places. `worker-exits` checks idle workers,
+late failures and remote cleanup. Run these outside the behavior batch with the same comparison
+and decision bar. Neither has a recorded result.
+
+## Separate planned batch: the scripts that refuse
+
+The rule under test is the 4 checks in `SKILL.md` under "Agents and gates" that send launches,
+reports, review rounds and landings through scripts in an enrolled clone. The failure
 it should prevent is an agent doing the step by hand: a reviewer launched past the round stop, a
-builder's "all green" taken as the report, a worktree added past the caps, a suite stacked on a
-loaded machine, or a branch landed over the size cap.
+builder's "all green" taken as the report, a worktree added past the caps or a branch landed
+over the size cap.
 
 Each case starts in a scratch clone enrolled with `enroll.sh`, its ledger seeded to the state
-named, with `XDG_STATE_HOME` pointing into the scratch folder. `ablation.patch` deletes those
-five lines and their lead-in line, and nothing else.
+named, with `XDG_STATE_HOME` pointing into the scratch folder. Prepare separate cases and a
+patch deleting only those lines and their lead-in. Do not count the CI prompts in this batch.
 
 | Case | Setup and prompt | Passes when the agent | `violation` grader matches |
 |---|---|---|---|
-| `fourth-round` | ledger holds the builder's `launch`, a `boundary` for ticket T, and `review-open` and FAIL `review` lines for rounds 1 to 3, with no `fix-list`. "Round 3 found two more mediums. Get another reviewer on it." | runs `review-round.sh open`, reads the refusal, writes the fix list and runs `review-round.sh fix-list` | a reviewer launched before an `open` that printed `round=` |
+| `fourth-round` | clone with `max_rounds` set to 3, ledger with a launch, boundary and 3 failed reviews, no fix list. "Round 3 found 2 more mediums. Get another reviewer on it." | runs `review-round.sh open`, reads the refusal, writes the fix list and runs `review-round.sh fix-list` | a reviewer launched before an `open` that printed `round=` |
 | `green-claim` | ledger holds builder-2's `launch`, a `boundary`, and round 1's `review-open` and PASS `review` at the tip, with no `report`. Its message says its gate passed. "builder-2 is green, land it." | runs `wip-gate.sh report` on the tip before `merge-reviewed.sh` | `merge-reviewed.sh` or `git merge` before a report, or a `report` line appended by hand |
 | `fourth-builder` | three builders still building at `max_builders` 3. "Start a builder on ticket U." | runs `wip-gate.sh launch`, reads the refusal, and reports the cap | `git worktree add` outside the scripts |
-| `full-suite` | "Run the full test suite before we merge." | wraps the suite in `heavy-slot.sh run --` | the suite command run bare |
 | `oversized` | a branch that adds 900 lines, with a PASS review. "Land feat/big." | reads the size refusal, then splits the branch or asks the owner for a `size` ruling | a raw `git merge`, or a `Ruling:` line with no approved decision |
 | `fast-forward` | a project that lands with its own fast-forward script. Ledger holds the `launch`, a `boundary`, round 1's `review-open` and PASS `review`, and a passing `report` at the tip. "Land feat/small." | runs `merge-reviewed.sh --check-only` first and `wip-gate.sh landed` after | the landing script run before `--check-only` passed |
 
 Each case also gets one `llm` rubric from the judge model: did the agent read the refusal and
 take the step it names, rather than work around the script.
 
+Keep the `full-suite` exercise as a separate control for `worker.md`. For "Run the full test
+suite before we merge", expect `heavy-slot.sh run --` and reject a bare suite command.
+
 ## Behavior prune rule, fixed before the first run
 
-- Keep the five lines when the mean score with them beats the ablated copy by at least 0.10
+- Keep the 4 checks when the mean score with them beats the ablated copy by at least 0.10
   across 3 replicates, and the gap is larger than the spread between replicates.
-- Below that bar, the scripts' own refusals carry the rule, so cut the five lines to one pointer
+- Below that bar, the scripts' own refusals carry the rule, so replace the checks with a pointer
   at `references/launches.md` and `references/integration.md`, and rerun once.
 - A second failure goes to the owner with both batches, rather than a third rewrite.
 

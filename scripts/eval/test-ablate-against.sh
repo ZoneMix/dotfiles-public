@@ -27,6 +27,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
   > "$WORK/bin/claude"
 chmod +x "$WORK/bin/claude"
 export PATH="$WORK/bin:$PATH"
+[[ "$(command -v claude)" == "$WORK/bin/claude" ]] || exit 1
 
 ok_case() { PASS=$((PASS + 1)); }
 bad_case() {
@@ -95,6 +96,22 @@ truth "each line records the control commit" [ "$(jq -r .against "$RUNS" | sort 
 
 expect ok "an edit over the bar is kept" "VERDICT: KEEP the edit" "$C/scripts/eval/verdict.sh" eng-mode behavior
 truth "the verdict names both commits" grep -q "against $OLD" "$WORK/out"
+focus=("$C/scripts/eval/verdict.sh" eng-mode behavior --case t2)
+jq -c '., (.case = "t2" | .score = 0)' "$RUNS" > "$WORK/batch"
+cp "$WORK/batch" "$RUNS"
+expect ok "improvement elsewhere cannot rescue the unchanged case" "VERDICT: INCONCLUSIVE" "${focus[@]}"
+expect ok "the verdict identifies the requested case" "Case: t2" "${focus[@]}"
+jq -c 'if .case == "t2" then .score = (if .condition == "with" then 1 else 0 end) else . end' "$WORK/batch" > "$RUNS"
+expect ok "a focused gain over the bar is kept" "VERDICT: KEEP the edit" "${focus[@]}"
+jq -c 'select(.case != "t2" or .condition != "without" or .run != 2)' "$WORK/batch" > "$RUNS"
+expect refused "a missing control replicate invalidates the comparison" "expected 3 distinct replicates" "${focus[@]}"
+jq -c 'if .case == "t2" and .run == 2 then .run = 1 else . end' "$WORK/batch" > "$RUNS"
+expect refused "a repeated run cannot replace a missing one" "expected 3 distinct replicates" "${focus[@]}"
+jq -c 'if .case == "t2" then .score = true else . end' "$WORK/batch" > "$RUNS"
+expect refused "invalid case score" "invalid score" "${focus[@]}"
+cp "$WORK/batch" "$RUNS"
+expect refused "unknown case" "missing case" "$C/scripts/eval/verdict.sh" eng-mode behavior --case missing
+expect refused "a typo cannot silently select every case" "usage:" "$C/scripts/eval/verdict.sh" eng-mode behavior --cases t2
 rm -rf "$WORK/arms"/* "$RUNS"
 printf '0.4\n0.8\n' > "$WORK/scores"
 ablate --against "$OLD" --run > /dev/null 2>&1
@@ -111,4 +128,4 @@ cp "$WORK/other" "$RUNS"
 expect ok "another comparison at the same commit is left out" "with: mean 0.8" "$C/scripts/eval/verdict.sh" eng-mode behavior
 
 printf 'ablate --against: %d passed, %d failed\n' "$PASS" "$FAILS"
-[[ "$FAILS" -eq 0 && "$PASS" -eq 26 ]]
+[[ "$FAILS" -eq 0 && "$PASS" -eq 34 ]]

@@ -205,7 +205,10 @@ gaps() {
     say "none found" "${missing#, }"
     start "missing: ${missing#, }. Add only what this task needs, and offer the rest in 1 line (playbooks/new-repo.md)"
   fi
-  if em_config "$ROOT" . > /dev/null 2>&1; then
+  local config
+  config="$(em_config_path "$ROOT")" || em_die survey "cannot locate enrollment"
+  if [[ -e "$config" || -L "$config" ]]; then
+    em_config "$ROOT" . > /dev/null || em_die survey "invalid enrollment at $config; check the config before continuing"
     say enrolled "yes, so launches, reports, rounds and landings go through the gates"
   else
     say enrolled "no, and enrolling is the owner's decision"
