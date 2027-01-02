@@ -76,13 +76,13 @@ function checkDrift(out) {
 
 function checkDriftBaseline(out) {
   const dir = green(out, 'baseline');
-  plant(dir, driftReds[0]);
+  plant(dir, driftReds.find((c) => c.name === 'a component with no rules file'));
   const file = join(dir, 'rules-drift-baseline.json');
   const before = readdirSync(join(dir, DS), { recursive: true }).map(String).sort().join();
   const first = run('rules-drift.mjs', dir, '--baseline', file, '--write-baseline');
   const held = run('rules-drift.mjs', dir, '--baseline', file);
   report(first.status === 0 && held.status === 0, 'drift baseline holds what a project already has', `${says(first)} then ${says(held)}`);
-  plant(dir, driftReds[1]);
+  plant(dir, driftReds.find((c) => c.name === 'a hook with no rules file'));
   const over = run('rules-drift.mjs', dir, '--baseline', file);
   report(over.status === 1 && /useSort has no rules file/.test(over.stdout) && !/badge has no/.test(over.stdout), 'drift baseline fails only on what is new', says(over));
   rmSync(join(dir, `${DS}/components/useSort.ts`));
@@ -107,7 +107,7 @@ function checkIndex(out) {
   change(join(dir, DS, 'components/tooltip/tooltip.rules.md'), (t) => t.replace('1 short hint', '1 tiny hint'));
   const stale = run('rules-index.mjs', dir, '--check');
   report(stale.status === 1 && /where the rules files give '- \[Tooltip\].*1 tiny hint/.test(stale.stdout) && readFileSync(file, 'utf8') === text, 'index red: a summary changed, and --check wrote nothing', says(stale));
-  plant(dir, driftReds[0]);
+  plant(dir, driftReds.find((c) => c.name === 'a component with no rules file'));
   run('rules-index.mjs', dir);
   report(/No rules yet, so ask before using: `badge`\./.test(readFileSync(file, 'utf8')), 'index names a component with no rules yet', readFileSync(file, 'utf8'));
   writeFileSync(file, '# UI\n');

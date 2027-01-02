@@ -11,6 +11,10 @@ const page = (name, body) => `export const ${name} = ({ at }: { at: Date }) => <
 const three = (body) => Object.fromEntries(['One', 'Two', 'Three'].map((name) => [`src/pages/${name.toLowerCase()}.tsx`, page(name, body)]));
 
 export const driftReds = [
+  { rule: 'system.rules-file', name: 'a component implemented in an index', add: { [`${DS}/components/banner/index.tsx`]: 'export const Banner = () => <b />;\n' },
+    at: `${DS}/components/banner/index.tsx:1`, found: /banner has no rules file/ },
+  { rule: 'system.rules-confirmed', name: '2 nested files sharing a name', add: { [`${DS}/components/popover/a/leaf.tsx`]: 'export const A = () => <i />;\n', [`${DS}/components/popover/b/leaf.tsx`]: 'export const B = () => <i />;\n' },
+    at: `${POPOVER}:4`, found: /a\/leaf\.tsx is new, b\/leaf\.tsx is new/ },
   { rule: 'system.rules-file', name: 'a component with no rules file', add: { [`${DS}/components/badge/badge.tsx`]: 'export const Badge = () => <b />;\n' },
     at: `${DS}/components/badge/badge.tsx:1`, found: /badge has no rules file/ },
   { rule: 'system.rules-file', name: 'a hook with no rules file', add: { [`${DS}/components/useSort.ts`]: 'export const useSort = () => 1;\n' },
@@ -51,6 +55,7 @@ export const driftReds = [
 
 // What rules-drift must refuse to call clean, as [what, change, the message].
 export const driftRefusals = [
+  { name: 'an empty folder beside a populated folder', add: { 'pages/.keep': '' }, args: ['--src', 'src', '--src', 'pages'], says: /pages in .* holds 0 files to read/ },
   { name: '0 components', remove: [`${DS}/components/tooltip`, `${DS}/components/popover`, `${DS}/components/useFilter.ts`, `${DS}/components/useFilter.rules.md`], says: /holds 0 components, so nothing was checked/ },
   { name: 'no design system folder', args: ['--system', 'src/nowhere'], says: /src\/nowhere does not exist/ },
   { name: 'no source folder', args: ['--src', 'app'], says: /has no app/ },

@@ -161,9 +161,10 @@ async function main() {
   if (want('tokens')) runTokens(rules);
   if (BROWSER.some(want)) {
     const server = await serve(args.out);
-    const page = await openBrowser({ scratch: args.out });
-    const ctx = { page, server, out: args.out, rules, report };
+    let page;
     try {
+      page = await openBrowser({ scratch: args.out });
+      const ctx = { page, server, out: args.out, rules, report };
       await page.open('about:blank', { settle: 0 });
       const declared = {};
       for (const profile of ['app', 'deck']) declared[profile] = (await page.evaluate(call({ profile, list: true }))).checks;
@@ -175,7 +176,9 @@ async function main() {
       if (want('baseline')) await runBaseline(ctx);
       if (want('diversity')) await runDiversity(ctx, designCases);
       if (want('primitives')) await runPrimitives(ctx);
-    } finally { await page.close(); await server.close(); }
+    } finally {
+      try { await page?.close(); } finally { await server.close(); }
+    }
   }
   const failed = results.filter((p) => !p).length;
   console.log(`\n${results.length - failed} of ${results.length} passed`);

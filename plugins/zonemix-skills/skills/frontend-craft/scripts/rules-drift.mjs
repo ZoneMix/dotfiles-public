@@ -51,7 +51,9 @@ export function drift({ project, system, src, repeat }) {
   if (!design.components.some((c) => c.code.length)) throw new LoadError(`${join(project, design.dir)} holds 0 components, so nothing was checked; point --system at the folder that holds them`);
   const missing = src.filter((dir) => !existsSync(join(project, dir)));
   if (missing.length) throw new LoadError(`${project} has no ${missing.join(' or ')}; name its source folder with --src`);
-  if (!sourceFiles(project, src).length) throw new LoadError(`${src.join(' and ')} in ${project} holds 0 files to read, so no page was checked; name its source folder with --src`);
+  for (const dir of src) {
+    if (!sourceFiles(project, [dir]).length) throw new LoadError(`${dir} in ${project} holds 0 files to read, so no page was checked; name its source folder with --src`);
+  }
   const findings = [
     ...rulesFiles(design), ...decisionRecords(design), ...confirmedRules(project, design), ...alternatives(design), ...claimedUses(design),
     ...brokenExamples(project, src, design.dir, design), ...unwrittenPatterns(project, src, design.dir, design, repeat),
