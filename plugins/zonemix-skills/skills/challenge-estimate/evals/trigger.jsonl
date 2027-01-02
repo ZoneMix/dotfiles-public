@@ -1,0 +1,20 @@
+{"id":"earliest","prompt":"What is the earliest credible finish for this whole project?","load":true}
+{"id":"challenge","prompt":"Challenge the 9-month estimate for the migration. Show your math.","load":true}
+{"id":"calendar","prompt":"Can we deliver everything by the end of February without cutting checks?","load":true}
+{"id":"team","prompt":"Would doubling the project team get our release date back on track?","load":true}
+{"id":"too-short","prompt":"The rollout is slated for next Friday. Is that estimate too optimistic?","load":true}
+{"id":"waiting","prompt":"Pressure-test the cutover date against our required observation period.","load":true}
+{"id":"portfolio","prompt":"Can these 3 teams hit the promised launch date with 1 shared reviewer?","load":true}
+{"id":"faster","prompt":"Find the fastest defensible timeline for opening the new branch office with all approvals.","load":true}
+{"id":"independent","prompt":"Give me a second opinion on this estimate of 8 weeks to ship.","load":true}
+{"id":"agents","prompt":"Stress-test our delivery forecast assuming our agents can work around the clock.","load":true}
+{"id":"report","prompt":"Summarize the project status and quote the current deadline as written.","load":false}
+{"id":"expense","prompt":"Estimate the monthly storage bill for this project.","load":false}
+{"id":"code","prompt":"Implement the deadline field in the task editor.","load":false}
+{"id":"design","prompt":"Challenge the assumptions in this database schema.","load":false}
+{"id":"incident","prompt":"Build a timeline of the outage from these logs.","load":false}
+{"id":"appointment","prompt":"Schedule a meeting to discuss our new project deadline.","load":false}
+{"id":"breakdown","prompt":"Turn this approved rollout plan into tickets. Preserve its dates.","load":false}
+{"id":"benchmark","prompt":"Can you measure how fast this query runs with 3 workers?","load":false}
+{"id":"theory","prompt":"Explain how critical path analysis works in general.","load":false}
+{"id":"pipeline","prompt":"Fix the release pipeline timeout before Friday.","load":false}
