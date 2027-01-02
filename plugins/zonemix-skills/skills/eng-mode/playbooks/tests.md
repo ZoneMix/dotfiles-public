@@ -53,6 +53,11 @@ baseline failure may be a product bug: repair the owner, do not delete the test.
 - Before adding tests to a large or fast-grown suite, run the campaign to delete duplicate
   owners first, so new proof lands on one owner per contract.
 - Whole-suite campaign: follow [campaign](../references/tests/campaign.md).
+- Compare trusted full collections with `python3 scripts/test-retirement.py AUTHOR RUN FILE`.
+  For each removed case, require independent review and either a retired contract or a surviving
+  test that passes cleanly and fails on the planted regression for the expected reason.
+  [The checker](../scripts/test-retirement.py) validates the records, not their origin or
+  contract equivalence. It never deletes tests.
 - Delete obsolete production seams together with their tests.
 - Run owner and sibling tests plus the project's full check after each batch.
 

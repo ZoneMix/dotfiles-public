@@ -53,6 +53,7 @@ it, check it, report it. Guards, gates, stored data and one-way doors get the fu
 |---|---|
 | Work already under way, by someone else or before this mode | [join](playbooks/join.md) |
 | How something works, why it is so, where work stands | [understand](playbooks/understand.md) |
+| Challenge a project estimate or test whether a deadline holds | [challenge-estimate](../challenge-estimate/SKILL.md) |
 | Which approach or library, or whether an idea holds | [research](playbooks/research.md) |
 | A vendor product, understood from all its docs | [study-vendor-docs](playbooks/study-vendor-docs.md) |
 | Why a well-made app feels the way it does | [study-apps](playbooks/study-apps.md) |

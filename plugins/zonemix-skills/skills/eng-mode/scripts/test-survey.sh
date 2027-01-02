@@ -71,6 +71,9 @@ git -C "$E" branch -m trunk-line
 "$ENROLL" "$E" --ledger "$T/records/ledger.jsonl" > /dev/null
 expect ok "an enrolled clone is sent through the gates" "enrolled: yes" "$SURVEY" "$E"
 has "an enrolled clone's own target is used" "target: trunk-line"
+printf "{broken\n" > "$E/.git/eng-mode.json"
+expect refused "a broken config never looks unenrolled" "invalid enrollment" "$SURVEY" "$E"
+lacks "a broken enrollment cannot disable the gates" "enrolled: no"
 
 N="$T/empty"
 mkdir -p "$N"
@@ -108,4 +111,4 @@ for i in $(seq 1 5000); do printf 'create refs/heads/n/%s %s\n' "$i" "$X"; done 
 expect ok "a repo with 5,000 open branches is surveyed to the end" "start: this is the target branch" "$SURVEY" "$M"
 expect refused "a folder that does not exist is refused" "usage: survey.sh" "$SURVEY" "$T/missing"
 
-finish 36
+finish 38

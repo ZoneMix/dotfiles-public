@@ -24,7 +24,7 @@ that started without this mode. Fit the project as it is. It never has to be set
 | A tracker, ADRs, a glossary | record tickets, rulings and names there |
 | A design system or tokens | build from it, with [ui](ui.md) for the gaps |
 | Skills or rules of its own | follow them first, since they know more than this skill |
-| Agents already running | send each the `worker.md` line, and check their reports as your own |
+| Agents already running | respect existing claims and coordinate only within your assignment |
 | Nothing of the kind | use this skill's defaults, lightly |
 
 Add no tracked file, tool, folder layout or enrolment because a playbook mentions it. The task has

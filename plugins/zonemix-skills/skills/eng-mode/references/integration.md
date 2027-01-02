@@ -28,6 +28,30 @@ The scripts named here live in this skill's [scripts/](../scripts/) folder.
   four hosts once took 13.5 minutes against 2 hours on a loaded laptop, and found Linux-only
   regressions.
 
+## Evidence per build
+
+- Run separate suites with `work-guard.sh --each -- CMD1 ::: CMD2`. Check each final exit,
+  required step and skip against a trusted plan for the requested tier. A passing summary is
+  not a substitute for a process exit.
+- Save private JSONL for setup, call and teardown on every build. Feed comparable runs on
+  stdin to [slow-tests.py](../scripts/slow-tests.py). For comparisons use `--expect PLAN`
+  with the attempts and case IDs fixed from the intended collection before timing. Without
+  a plan the output ranks phases, including passes from runs that later failed.
+- For parallel comparisons also pin the workers per attempt. Supply `--worker-results FILE`
+  with calls executed, runner status and final exit per worker. The script header gives the
+  format. Retain idle workers in the record. Even with exit 0 they invalidate the comparison.
+  Verify the source, freshness and parent exit separately.
+- Investigate the slowest recurring phases with [speed](../playbooks/speed.md). Compare shard
+  counts on matched inputs before buying capacity. Add checks for recurring causes. Use the
+  [retirement rules](../playbooks/tests.md) before removing cases.
+- Replay selection alongside full checks on the same trees. Before replacing a selector with
+  discovery, exclude a required test but leave a passing sibling. Require rejection for the
+  missing test, then a pass on the valid build with identical flags. Keep that validation even
+  if shared tests now run once. Use [planted-bugs.sh](../scripts/planted-bugs.sh) for patches.
+- Before deferring a check, witness a scheduled pass. After waiting and again at landing,
+  verify the head, base and ordered predecessors. A changed or failing prefix invalidates
+  the results that depend on it.
+
 ## Frozen interfaces
 
 Before fan-out, list every module two or more tickets touch. Freeze each one's signature: one
@@ -66,8 +90,8 @@ reviewed by 2 reviewers gets 2 `record` calls, each under its own `--reviewer`, 
 round. The round's highs are the largest among its lines.
 
 Where the config sets `require_repro`, as a new enrolment does, `record` and `land` refuse a review
-with a high until `--repro FILE` names a file that holds a `$ <command>` line and what it printed. A high no run
-proves is recorded as a medium.
+with highs until `--repro FILE` names a file with a separate `$ <command>` line and its output or
+exit status for each high. Keep sensitive data out of the record.
 
 A finding's class names the premise that failed. It is an ID from the `- <id>: <text>` lines
 under `## Checklist` in the ticket's newest boundary file, or `other:<text>`. The boundary file
@@ -127,8 +151,9 @@ If the project tracks review density, record it on the triage commit as `Review-
   block, a guard or a sandbox, ever. The host's own LAN address and a container's address are not
   loopback. Proof comes only from a UDP `connect()` with no send, or from reading the rule.
   Nothing goes to a loopback port the agent does not hold, and there are no name lookups.
-- **A wall clock per test and per run.** Set the runner's own per-test timeout, and wrap the run
-  in a hard limit that kills its process group. One test once hung for 13 hours.
+- **Deadlines.** Set per-test timeouts and bound the whole local process group. For remote
+  work, bound admission separately. Let the driver enforce its deadline and finish cleanup.
+  If the caller stops, confirm the remote job ended before retrying.
 - **Tests own their daemons.** A test that starts a server stops it, including on failure, and
   the runner fails a test that leaves a child behind.
 - **No live state.** Clear environment variables that point at a live checkout, deployment or
@@ -145,9 +170,10 @@ and held from deploying. Before pinning a new model in a judging step, replay it
 
 ## Prove that scheduled jobs ran
 
-A nightly job that never runs looks green forever. Each scheduled job writes a stamp file with its
-UTC finish time only on success. The fast gate, or the status check, fails when a stamp is older
-than twice the job's interval, for example `find <stamp> -mmin -2880 | grep -q .` for a daily
-job. A recorder that fails must fail its caller, so never send its output to `/dev/null` or end
-it with `|| true`. A scheduled job whose start condition the machine never meets, such as a load
-level, counts as never run.
+Record the latest scheduled attempt separately from manual runs. Check its trigger, scheduled
+window, pinned revision, required steps, final exit and cleanup against retained logs. A fresh
+success timestamp can hide a later failure. A manual probe does not prove the schedule ran.
+
+Fail the caller if recording fails. When a required run fails, skips required work, is missing
+or expires, restore the deferred checks or block the change. Use the project freshness limit,
+otherwise twice the interval.

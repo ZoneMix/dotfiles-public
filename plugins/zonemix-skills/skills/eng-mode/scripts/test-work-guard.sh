@@ -76,6 +76,25 @@ expect refused "--count-re of 0 fails" "ran 0 test(s)" "$W" --count-re 'checked 
 expect_code 7 "a failing command keeps its own status" "5 passed" "$W" -- sh -c 'echo "5 passed" >&2; exit 7'
 expect refused "a --min of 0 is refused, since it would switch the guard off" "--min must be a whole number above 0" "$W" --min 0 -- true
 expect refused "a missing command is refused" "usage: work-guard.sh" "$W" --min 2 --
+
+expect ok "without --each the separator is an argument" "work-guard: 2 test(s) ran" \
+  "$W" -- printf "%s\\n" "2 passed" ::: "1 skipped"
+expect refused "a silent suite cannot reuse the preceding count" "suite 2: the command passed but its output shows no count" \
+  "$W" --each -- echo "8 passed" ::: true
+expect refused "the minimum applies to each custom summary" "suite 2: the command passed but ran 1 test(s), and at least 2" \
+  "$W" --min 2 --each --count-re "checked [0-9]+ routes" -- echo "checked 3 routes" ::: echo "checked 1 routes"
+expect refused "a passing suite cannot cover a skipped suite" "suite 2: the command passed but ran 0 test(s)" \
+  "$W" --each -- echo "8 passed" ::: echo "1 skipped"
+expect_code 7 "a passing line cannot hide a later failure" "suite 2: command exited with status 7" \
+  "$W" --each -- echo "8 passed" ::: sh -c 'echo "5 passed" >&2; exit 7' ::: echo "9 passed"
+has "the failing suite printed its passing line" "5 passed"
+lacks "later suites stop at the first failure" "9 passed"
+expect refused "a leading separator is refused" "suite 1: empty command" "$W" --each -- ::: echo "1 passed"
+expect refused "a missing middle suite is refused" "suite 2: empty command" "$W" --each -- echo "1 passed" ::: ::: echo "1 passed"
+expect refused "a trailing separator is refused" "suite 2: empty command" "$W" --each -- echo "1 passed" :::
+lacks "malformed groups fail before any suite runs" "1 passed"
+expect refused "an empty command name is refused" "suite 2: empty command" "$W" --each -- echo "1 passed" ::: ""
+lacks "a blank command is rejected before starting work" "1 passed"
 same "no output file is left behind" "0" bash -c 'find "$1" -name "work-guard.*" | wc -l | tr -d " "' _ "$TMPDIR"
 
 printf '%s\n' "import test from 'node:test';" "test('a', () => {});" "test('b', { skip: true }, () => {});" > "$T/one.test.mjs"
@@ -88,4 +107,10 @@ expect refused "a real unittest run that skips all of it, for a reason that read
 printf '%s\n' 'import unittest' 'class A(unittest.TestCase):' '    def test_a(self): pass' > "$T/test_one.py"
 expect ok "a real unittest run is counted" "1 test(s) ran" "$W" -- python3 -m unittest discover -s "$T" -p 'test_one.py'
 
-finish 48
+expect ok "both real suites meet their own minimum" "suite 2: 1 test(s) ran" \
+  "$W" --each -- node --test "$T/one.test.mjs" ::: python3 -m unittest discover -s "$T" -p "test_one.py"
+has "the real node suite has its own count" "suite 1: 1 test(s) ran"
+expect refused "a real passing suite cannot cover a skipped node suite" "suite 2: the command passed but ran 0 test(s)" \
+  "$W" --each -- python3 -m unittest discover -s "$T" -p "test_one.py" ::: node --test "$T/skip.test.mjs"
+
+finish 64

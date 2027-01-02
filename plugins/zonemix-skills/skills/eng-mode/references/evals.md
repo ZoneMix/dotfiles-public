@@ -71,7 +71,8 @@ spend. The CLI's own with-without mode removes the whole plugin, which tests the
 than the rule, so the harness runs each copy with ablation off instead.
 
 To judge an edit rather than 1 rule, pass `--against <commit>`. The second copy then holds the skill
-as it stood at that commit, no patch is read, and nothing a run can see says which copy is which.
+as it stood at that commit. Both versions use the current cases, without a patch or labels
+identifying the versions. Omit `--run` to prepare both copies without spending.
 
 ## Fixed metrics
 
@@ -90,6 +91,10 @@ trigger load rate and false-load rate from the scores and `trigger.jsonl`.
 `scripts/eval/verdict.sh <skill> <trigger|behavior>` prints the mean, the lowest and the highest
 per condition, and checks them against the plan's bars. Reliability is a rate across replicates,
 never one run. A delta smaller than the spread between replicates is no result.
+
+For a rule with its own decision bar, use `scripts/eval/verdict.sh <skill> behavior --case NAME`.
+The latest comparison must have each planned replicate exactly once per condition. The batch
+verdict still averages cases. Neither command verifies the source of the scores.
 
 ## Running it
 

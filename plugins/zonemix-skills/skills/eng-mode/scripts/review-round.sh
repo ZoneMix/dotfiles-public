@@ -21,8 +21,8 @@
 # record adds one review line per reviewer to the ticket's newest round, and refuses a second line
 # from the same reviewer. A round's highs are the largest among its lines, and merge-reviewed.sh
 # passes a round only when every line passes. Where the config sets require_repro, as a new
-# enrolment does, a review with a high is refused without --repro, a file with a "$ <command>" line
-# that was run and at least 1 line of what it printed after it. Any --repro given is checked that
+# enrolment does, a review with highs needs --repro, a file with a "$ <command>" line and at
+# least 1 line of output per high. Any --repro given is checked that
 # way, kept as repros/<sha256>.txt beside the ledger, and named in the review line.
 # land records a reviewer's review of a land branch's tip L, which merge-reviewed.sh needs to land
 # it. It refuses unless the ticket's newest round passed at a tip L holds, or L holds an unlanded

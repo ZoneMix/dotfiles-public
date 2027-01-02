@@ -248,8 +248,10 @@ review rq > /dev/null 2>&1 || true
 printf 'q\n' > "$Q/repo2-wt-rev-rq/q.txt" || true
 TIPQ="$(commit_all "$Q/repo2-wt-rev-rq" "rq work")"
 chmod 444 "$LEDGER"
-expect refused "a report whose line cannot be appended prints the line to append" '"event":"report"' \
+expect refused "an uncertain report write requires checking the ledger before retrying" "inspect the ledger before retrying" \
   report --agent rq --commit "$TIPQ"
 chmod 644 "$LEDGER"
+same "the read-only ledger holds no report for the failed write" 0 count_lines "$LEDGER" report rq
+truth "the failed write released the ledger lock" [ ! -e "$LEDGER.lock" ]
 
-finish 102
+finish 104

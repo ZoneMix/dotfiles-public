@@ -56,7 +56,8 @@ At the trigger, in the same change:
 3. **Write the check** with a message that names the cause and the alternative.
 4. **Fix every existing violation**, or add a ratchet when there are too many for one change.
 5. **Prove it twice:** it fails on a planted violation and passes on the clean tree. For a whole
-   gate, keep a folder of planted bugs and run [planted-bugs.sh](../scripts/planted-bugs.sh).
+   gate, run [planted-bugs.sh](../scripts/planted-bugs.sh). Beside each `bug.patch` put 1 literal
+   diagnostic in `bug.patch.expect`. A timeout or unrelated failure does not prove detection.
 6. **Delete the prose** the check replaces, down to `Enforced by <check>` where an agent needs to
    know it exists, and add a row to the rule-to-enforcer table.
 
@@ -118,7 +119,7 @@ command that runs it, and what the enforcer cannot see.
 
 This skill's own rows follow. They come from rules that failed as text in practice, so
 scripts force them now. The scripts and the tests that prove each refusal are in
-[scripts/](../scripts/), and each test runs from this skill's folder with `bash`, or `node` for an `.mjs` one.
+[scripts/](../scripts/). Run tests from the skill folder with `bash`, `node` or `python3 -IB`.
 
 | Rule | Enforcer | Proved by | What it can't see |
 |---|---|---|---|
@@ -142,9 +143,13 @@ scripts force them now. The scripts and the tests that prove each refusal are in
 | Several branches land as the exact tree that was tested, a core path alone, and a red batch bounces the branch at fault | `land-queue.sh` | `test-land-queue.sh`, `test-land-queue-landing.sh` | a raw `git merge` |
 | A gate never rests on a remembered pass | `cached-check.sh` | `test-cached-check.sh` | inputs nobody declared |
 | A check catches the bugs you plant in it | `planted-bugs.sh` | `test-planted-bugs.sh` | why the check failed |
-| A test run did some work | `work-guard.sh` | `test-work-guard.sh` | 1 empty suite among several that ran |
-| A speed claim is larger than the noise | `abba-bench.mjs` | `test-abba-bench.mjs` | on macOS, instructions run by child processes |
-| 1 agent holds a claim on the team's board | `board.sh` | `test-board.sh` | work done without a claim |
+| Each command ran enough tests | `work-guard.sh --each` | `test-work-guard.sh` | Empty suites inside 1 command |
+| Planned attempts ran the expected cases and phases | `slow-tests.py --expect PLAN` | `test_slow_tests.py` | Incorrect plans, overlapping waits and test semantics |
+| Workers covered the calls once with both exits 0 | Add `--worker-results FILE` | `test_slow_tests.py` | Report origin, worker identity, parent exit and cost |
+| Removed cases have reviewed evidence | `test-retirement.py` | `test_retirement_guard.py` | Reviewer identity, collection completeness and contract equivalence |
+| A speed claim exceeds the noise | `abba-bench.mjs` | `test-abba-bench.mjs` | Work done, queue time and child instructions on macOS |
+| Each invocation matched expected test IDs and outcomes | `abba-bench.mjs --cases FILE` | `test-abba-cases.mjs` | Stale or untrusted reports, changed test bodies and worker cost |
+| Only 1 agent can reserve a given area | `board.sh` | `test-board.sh` | edits outside the board |
 | Heavy commands queue first come, first served for machine-wide slots instead of stacking | `heavy-slot.sh run` | `test-heavy-slot.sh` | heavy commands run without it, a descendant that leaves the command's process group, which stops counting once the command exits, and, after the wrapper is killed, one that also closes its inherited files |
 | An agent's Bash call never runs a raw `git merge` onto an enrolled clone's target branch | `eng-mode-guard`, warning only until its mode file says `mode enforce` | `system/tests/eng-mode-guard/run.sh` | `git pull`, `cherry-pick` and `rebase`, other harnesses, a merge aimed by `--git-dir` or `GIT_DIR`, and one built at run time or run by a script |
 | A worktree in an enrolled clone comes from `wip-gate.sh launch`, never a raw `git worktree add` | `eng-mode-guard`, warning only until its mode file says `mode enforce` | `system/tests/eng-mode-guard/run.sh` | other harnesses, and a worktree a script adds |
@@ -167,14 +172,16 @@ scripts force them now. The scripts and the tests that prove each refusal are in
 Each check added to a slow, flaky gate makes every change slower and teaches agents to rerun
 failures instead of reading them. Build the loop first:
 
-1. A path map, read from the same tree as the diff, that names the steps each changed path needs.
-   A path the map doesn't know, or a map that can't be read, gets the full gate.
+1. Check old and new paths against both maps. Include runtime readers of generated files,
+   fixtures and docs on the actual platforms and flags. Stop for a missing required reader.
+   Unknown paths or unreadable maps require full checks with all validations or a stop.
 2. A fast gate under 15 minutes for every change, and the full gate for safety paths.
-3. Carry a step's pass over to a commit that touches no file the step reads.
+3. Reuse only permitted results with matching inputs, base, tools, settings, platform and
+   freshness. Recheck history and required status separately. Always rerun the landing gate.
 4. Heavy suites (mutation, long model checks, full e2e) run nightly, or when a diff touches
    their paths.
-5. A step that fails only under load passes if it passes alone on the same tree. Record both
-   runs, and fix the timing cause as its own item.
+5. A narrower replay helps diagnosis. Keep the failure until the required check passes under
+   its acceptance rules. Changing both concurrency and load isolates neither.
 
 Test at the highest seam that runs inside the fast gate's budget, and push slower seams to the
 nightly tier through the path map. Hermetic runs, sharding and the corpus gate are in

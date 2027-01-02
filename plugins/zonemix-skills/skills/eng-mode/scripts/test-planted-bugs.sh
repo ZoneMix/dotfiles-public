@@ -21,6 +21,7 @@ plant() {
   sed '$d' "$REPO/$3" > "$T/bug"
   printf '%s\n' "$4" >> "$T/bug"
   diff -u --label "a/$3" --label "b/$3" "$REPO/$3" "$T/bug" > "$T/$1/$2" || true
+  printf 'add is wrong\n' > "$T/$1/$2.expect"
 }
 run() { "$P" "$REPO" "$T/$1" -- sh check.sh; }
 scratches() { find "$TMPDIR" -maxdepth 1 -name 'planted-bugs.*' | wc -l | tr -d ' '; }
@@ -60,8 +61,13 @@ plant killed die.patch check.sh 'kill -KILL $$'
 expect refused "a check killed by a signal is no kill" "FAILED die.patch: gave no answer (killed" run killed
 expect refused "a check that gets no heavy slot is refused" "unrun" env EM_SLOTS=0 "$P" "$REPO" "$T/caught" -- sh check.sh
 plant hang loop.patch add.sh 'exec sleep 60'
-expect ok "a bug that hangs the check is killed at the limit" "Killed loop.patch with exit 124" \
+expect refused "a timeout does not prove the check detected the bug" "FAILED loop.patch: gave no answer" \
   "$P" --max 2 "$REPO" "$T/hang" -- sh check.sh
+plant broken unrelated.patch check.sh 'echo "no space left"; exit 1'
+expect refused "unrelated failures do not count" "FAILED unrelated.patch: expected failure not found" run broken
+plant unknown wrong.patch add.sh 'echo 6'
+rm "$T/unknown/wrong.patch.expect"
+expect refused "a missing diagnostic cannot prove detection" "put 1 failure diagnostic" run unknown
 
 # A check that leaves git config and a hook behind in its copy, and is red when it finds any.
 SEES="$T/sees"
@@ -84,4 +90,4 @@ expect ok "it runs from a linked worktree" "2 of 2 planted bugs killed" "$P" "$T
 expect refused "a missing check command is refused" "usage: planted-bugs.sh" "$P" "$REPO" "$T/caught" --
 expect refused "a limit of 0 is refused" "--max must be a whole number" "$P" --max 0 "$REPO" "$T/caught" -- sh check.sh
 
-finish 26
+finish 28

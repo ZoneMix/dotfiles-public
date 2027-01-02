@@ -7,13 +7,13 @@
 # through heavy-slot.sh, with EM_GATE_TIP set to the commit. Each copy has a git repository of its own,
 # so <repo> and its worktrees are never written, and git config a check sets reaches no later copy.
 # 1. The check must pass on the clean copy, since a check that is already red kills nothing.
-# 2. Each bug gets a fresh copy. It is killed when the check exits with a failure, or runs past the
-#    limit, --max seconds, or 5 times the clean run plus 60 when --max is left out.
+# 2. Each bug needs a sibling <patch>.expect with 1 literal diagnostic absent on the clean run.
+#    A failure must show that diagnostic before --max seconds, by default 5 times the clean run plus 60.
 # It fails when a bug survives, when the clean copy is red, when the folder holds no patch, when a
 # patch no longer applies or changes nothing, and when a check gave no answer: it never ran, a signal
 # killed it, or it exited 126 or 127, since a command that can't start did not notice the bug.
 # Inside another heavy-slot.sh run the limit does not apply, since the outer run holds the slot and
-# its limit. It can't tell why the check failed, so read a kept log when a patch is new.
+# its limit. Choose a diagnostic specific to the defect, not the runner summary.
 # Exit: 0 when every bug was killed, 1 otherwise. Logs stay in the folder it prints when it fails.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_PREFIX
@@ -98,10 +98,10 @@ blame() {
 }
 
 # No answer: the check never ran, was killed, or its command could not start.
-no_answer() { [[ "$CHECK_STATE" == unrun || "$CHECK_STATE" == killed || "$CHECK_RC" -eq 126 || "$CHECK_RC" -eq 127 ]]; }
+no_answer() { [[ "$CHECK_STATE" == unrun || "$CHECK_STATE" == killed || "$CHECK_RC" -ge 124 ]]; }
 
 main() {
-  local i patch began dir
+  local i patch began dir expected
   parse "$@"
   em_default_signals_ready planted-bugs || exit 1
   trap cleanup EXIT
@@ -117,10 +117,16 @@ main() {
   for i in "${!FILES[@]}"; do
     patch="${FILES[i]}" dir="$SCRATCH/bug-$i"
     run_on "$dir" "$patch" || continue
+    expected=""
+    if [[ -f "$patch.expect" ]]; then expected="$(cat "$patch.expect")"; fi
     if no_answer; then
       blame "$patch" "gave no answer ($CHECK_STATE, exit $CHECK_RC); log: $dir/check.log"
     elif [[ "$CHECK_STATE" == pass ]]; then
       blame "$patch" "survived, since the check passes with it; add a test that fails on it. Log: $dir/check.log"
+    elif [[ ! "$expected" =~ [^[:space:]] || "$expected" == *$'\n'* ]] || grep -Fq -- "$expected" "$SCRATCH/clean/check.log"; then
+      blame "$patch" "put 1 failure diagnostic absent on the clean run in $patch.expect"
+    elif ! grep -Fq -- "$expected" "$dir/check.log"; then
+      blame "$patch" "expected failure not found; log: $dir/check.log"
     else
       printf 'Killed %s with exit %s\n' "${patch##*/}" "$CHECK_RC"
     fi

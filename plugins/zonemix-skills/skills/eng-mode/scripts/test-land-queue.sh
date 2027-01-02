@@ -12,13 +12,21 @@ set -euo pipefail
 clone green
 for b in a b c d; do branch "$b" "$b.txt"; done
 expect_code 0 "4 clean branches land" "d: landed" queue a b c d
-same "in 2 checks, the first of 3 branches together" "2" runs
+same "each tree that can become the target passed a check" "4" runs
 same "the first check saw the exact combined tree" "a.txt b.txt base.txt c.txt " sed -n 1p "$T/runs"
 for b in a b c d; do truth "main holds $b" holds "$b"; done
-same "the ledger records what each check tested" '[["a","b","c"],["d"]]' jq -sc '[.[] | select(.event == "queue-check" and .gate == "pass") | .branches]' "$LEDGER"
+same "the ledger records what each check tested" '[["a","b","c"],["a"],["a","b"],["d"]]' jq -sc '[.[] | select(.event == "queue-check" and .gate == "pass") | .branches]' "$LEDGER"
 same "the tree that passed is main's" "$(git -C "$REPO" rev-parse 'main^{tree}')" jq -rs '[.[] | select(.event == "queue-check")] | last | .tree' "$LEDGER"
 same "each landing is recorded as merged" "4" jq -s '[.[] | select(.event == "status" and .status == "merged")] | length' "$LEDGER"
 truth "the lock is gone" no_lock
+
+clone prefix
+branch a a.txt
+branch b b.txt
+B0="$(main_at)"
+expect_code 1 "a later fix cannot hide a failing intermediate tree" "a failed as an intermediate tree" \
+  "$Q" "$REPO" a "$T/rev-a" b "$T/rev-b" -- test -f b.txt
+same "a failed prefix leaves the target unchanged" "$B0" main_at
 
 clone red
 for b in a c; do branch "$b" "$b.txt"; done
@@ -202,4 +210,4 @@ same "a stopped queue lands nothing" "$B0" main_at
 truth "it leaves no lock" no_lock
 same "it leaves no heavy slot held" "0" slots_held
 
-finish 70
+finish 72

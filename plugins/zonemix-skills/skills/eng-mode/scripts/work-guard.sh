@@ -2,6 +2,8 @@
 # work-guard.sh: runs a test command and fails when it did no work, so a wrong path, a filter that
 # matches nothing or a silent skip can't pass as green.
 # Usage: work-guard.sh [--min N] [--count-re ERE] -- <test command...>
+#        work-guard.sh --each [--min N] [--count-re ERE] -- <command...> [::: <command...>]...
+# With --each, each command must pass and meet --min on its own. Stop at the first failure.
 # It shows the command's output, stdout and stderr together, and counts the tests that ran, passed
 # or failed, from the summary lines of pytest, unittest, jest, vitest, node:test, TAP, bats, bun,
 # deno, go test -v, cargo test, cargo nextest, mocha, playwright, rspec, swift test and this repo's
@@ -11,8 +13,8 @@
 # It fails when fewer than N tests ran, 1 unless --min says more, and when it finds no count at all,
 # as with go test without -v, since a run that shows no count has proved nothing. Set --min near the
 # suite's size to catch a suite that shrinks.
-# It can't see 1 empty suite among others that ran, a test that asserts nothing, or a printed line that
-# is a whole summary in a runner's own form.
+# It can't see 1 empty suite within a combined command, a test that asserts nothing, or a printed
+# line that is a whole summary in a runner's own form.
 # Exit: the command's own status when that is not 0, else 1 when it did too little, else 0.
 # shellcheck disable=SC2016 # COUNT_AWK is an awk program
 set -euo pipefail
@@ -90,8 +92,13 @@ COUNT_AWK='
   }'
 
 main() {
-  local min=1 re="" rc=0 ran log
+  local min=1 re="" each=0 log arg size=0 start=1 suite=1 label=""
   while [[ $# -gt 0 && "$1" != -- ]]; do
+    if [[ "$1" == --each ]]; then
+      each=1
+      shift
+      continue
+    fi
     [[ $# -ge 2 ]] || die "$1 needs a value"
     case "$1" in
       --min)
@@ -102,24 +109,58 @@ main() {
         [[ -n "$2" ]] || die "--count-re needs a regex"
         re="$2"
         ;;
-      *) die "unknown option $1; the options are --min N and --count-re ERE" ;;
+      *) die "unknown option $1; the options are --each, --min N and --count-re ERE" ;;
     esac
     shift 2
   done
-  [[ $# -ge 2 ]] || die "usage: work-guard.sh [--min N] [--count-re ERE] -- <test command...>"
+  [[ $# -ge 2 || ( $# -eq 1 && $each == 1 ) ]] ||
+    die "usage: work-guard.sh [--each] [--min N] [--count-re ERE] -- <command...> [::: <command...>]..."
   shift
+  local sizes=("$#")
+  if (( each )); then
+    sizes=()
+    for arg in "$@" :::; do
+      if [[ "$arg" == ::: ]]; then
+        (( size )) || die "suite $((${#sizes[@]} + 1)): empty command"
+        sizes+=("$size")
+        size=0
+      else
+        [[ $size != 0 || -n "$arg" ]] || die "suite $((${#sizes[@]} + 1)): empty command"
+        size=$((size + 1))
+      fi
+    done
+  fi
   log="$(mktemp "${TMPDIR:-/tmp}/work-guard.XXXXXX")" || die "can't make a file for the output"
   # shellcheck disable=SC2064 # the path is fixed now
   trap "rm -f $(printf %q "$log")" EXIT
-  "$@" 2>&1 | tee "$log" || rc="${PIPESTATUS[0]}"
-  [[ "$rc" -eq 0 ]] || exit "$rc"
+  for size in "${sizes[@]}"; do
+    if (( each )); then label="suite $suite: "; fi
+    run_suite "$label" "$log" "$min" "$re" "${@:start:size}"
+    start=$((start + size + 1))
+    suite=$((suite + 1))
+  done
+}
+
+run_suite() {
+  local label="$1" log="$2" min="$3" re="$4" rc=0 ran
+  shift 4
+  local -a statuses
+  "$@" 2>&1 | tee "$log" || {
+    statuses=("${PIPESTATUS[@]}")
+    rc=${statuses[0]}
+    (( rc )) || die "${label}could not capture the command output"
+  }
+  if (( rc )); then
+    [[ -z "$label" ]] || printf 'work-guard: %scommand exited with status %s\n' "$label" "$rc" >&2
+    exit "$rc"
+  fi
   ran="$(GUARD_RE="$re" LC_ALL=C awk 'BEGIN { custom = ENVIRON["GUARD_RE"] }'"$COUNT_AWK" "$log")" ||
-    die "the output could not be read for a count; check the --count-re regex"
+    die "${label}the output could not be read for a count; check the --count-re regex"
   [[ -n "$ran" ]] ||
-    die "the command passed but its output shows no count of tests run, so it proves nothing; make the runner print its summary, as go test does with -v, or pass --count-re"
+    die "${label}the command passed but its output shows no count of tests run, so it proves nothing; make the runner print its summary, as go test does with -v, or pass --count-re"
   [[ "$ran" -ge "$min" ]] ||
-    die "the command passed but ran $ran test(s), and at least $min must run; look for a wrong path, a filter that matches nothing, or skips"
-  printf 'work-guard: %s test(s) ran\n' "$ran" >&2
+    die "${label}the command passed but ran $ran test(s), and at least $min must run; look for a wrong path, a filter that matches nothing, or skips"
+  printf 'work-guard: %s%s test(s) ran\n' "$label" "$ran" >&2
 }
 
 main "$@"

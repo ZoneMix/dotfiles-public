@@ -105,28 +105,59 @@ ran yes "a new input inside a gate runs" env EM_GATE_TIP=abc "$C" --input "$T/sr
 ran yes "and a gate's pass is not kept for later" cc
 
 ran yes "--cache names another folder" "$C" --input "$T/src" --cache "$T/cache" -- check
-same "and the pass is kept there" "1" bash -c 'ls "$1" | wc -l | tr -d " "' _ "$T/cache"
-touch -t 2001010000 "$T/cache/"*
+pass_count() { find "$1" -type f | wc -l | tr -d " "; }
+same "and the pass is kept there" "1" pass_count "$T/cache"
+OLD="$(find "$T/cache" -type f)"
+cp "$OLD" "$T/previous"
+touch -t 2001010000 "$OLD"
 printf 'next\n' > "$T/src/a.txt"
 "$C" --input "$T/src" --cache "$T/cache" -- check > /dev/null 2>&1
-same "the 1 old pass is deleted when another is kept" "1" bash -c 'ls "$1" | wc -l | tr -d " "' _ "$T/cache"
-# A folder that holds the person's own files too, some of them old, 1 of them named by 64 hex digits.
+same "the 1 old pass is deleted when another is kept" "1" pass_count "$T/cache"
+truth "the expired record is gone" test ! -e "$OLD"
+ENTRY="$(find "$T/cache" -type f)"
+cp "$ENTRY" "$T/record"
+cp "$T/previous" "$ENTRY"
+ran yes "a pass for a different key cannot skip the check" "$C" --input "$T/src" --cache "$T/cache" -- check
+touch -t 2001010000 "$ENTRY"
+ran yes "a misplaced expired pass still runs the check" "$C" --input "$T/src" --cache "$T/cache" -- check
+truth "cleanup preserves a misplaced record" cmp -s "$T/previous" "$ENTRY"
+printf '%020d\n' 1 > "$ENTRY"
+ran yes "a foreign file at the exact key cannot stand in for a pass" "$C" --input "$T/src" --cache "$T/cache" -- check
+same "a successful run leaves that file intact" "00000000000000000001" cat "$ENTRY"
+rm "$ENTRY"
+ln -s "$T/record" "$ENTRY"
+ran yes "a symlink to a real pass cannot skip the check" "$C" --input "$T/src" --cache "$T/cache" -- check
+truth "the symlink was not replaced" test -L "$ENTRY"
+rm "$ENTRY"
+cp "$T/record" "$ENTRY"
+mkdir "$T/linked"
+ln -s "${ENTRY%/*}" "$T/linked/cached-check-v2"
+ran yes "a linked cache directory cannot supply a pass" "$C" --input "$T/src" --cache "$T/linked" -- check
+touch -t 2001010000 "$ENTRY"
+ran yes "a linked cache directory cannot receive a pass" "$C" --input "$T/src" --cache "$T/linked" -- check --other
+truth "cleanup never follows the linked directory" test -f "$ENTRY"
+same "the linked directory has no new record" "1" pass_count "$T/cache"
+
 MINE="$T/mine"
 HEX="$(printf '%064d' 7)"
+OTHER="$(printf '%064d' 8)"
 mkdir -p "$MINE/notes"
 printf 'thesis\n' > "$MINE/notes/thesis.txt"
 printf 'keep\n' > "$MINE/old.cfg"
-printf 'an object of some other store\n' > "$MINE/$HEX"
+printf '%020d\n' 1 > "$MINE/$HEX"
+printf '2020-01-01T00:00:00Z\n' > "$MINE/$OTHER"
 printf '2020-01-01T00:00:00Z\n' > "$MINE/notes/$HEX"
-touch -t 2001010000 "$MINE/notes/thesis.txt" "$MINE/old.cfg" "$MINE/$HEX" "$MINE/notes/$HEX"
+touch -t 2001010000 "$MINE/notes/thesis.txt" "$MINE/old.cfg" "$MINE/$HEX" "$MINE/$OTHER" "$MINE/notes/$HEX"
 "$C" --input "$T/src" --cache "$MINE" -- check > /dev/null 2>&1
-same "it deletes no file in the folder that is not its own" "4" \
-  bash -c 'ls "$1/notes/thesis.txt" "$1/old.cfg" "$1/$2" "$1/notes/$2" | wc -l | tr -d " "' _ "$MINE" "$HEX"
+same "cleanup preserves unrelated 21-byte files with hex names" "00000000000000000001" cat "$MINE/$HEX"
+same "cleanup leaves unmarked timestamps alone" "2020-01-01T00:00:00Z" cat "$MINE/$OTHER"
+same "cleanup leaves other names and nested files alone" "3" \
+  bash -c 'ls "$1/notes/thesis.txt" "$1/old.cfg" "$1/notes/$2" | wc -l | tr -d " "' _ "$MINE" "$HEX"
 ran no "a young pass there is used" "$C" --input "$T/src" --cache "$MINE" -- check
-find "$MINE" -maxdepth 1 -type f -size 21c -exec touch -t "$(date -v-31d +%Y%m%d%H%M 2> /dev/null || date -d '31 days ago' +%Y%m%d%H%M)" {} +
+find "$MINE" -type f -exec touch -t 2001010000 {} +
 ran yes "a pass older than 30 days is not used" "$C" --input "$T/src" --cache "$MINE" -- check
 ran no "and the run that replaced it is" "$C" --input "$T/src" --cache "$MINE" -- check
 expect refused "no --input is refused" "no --input was given" "$C" -- check
 expect refused "no command is refused" "usage: cached-check.sh" "$C" --input "$T/src" --
 
-finish 41
+finish 55
